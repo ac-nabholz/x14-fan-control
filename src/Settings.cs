@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -98,6 +98,7 @@ namespace X14FanControl
         public bool GamingLayout;
         public bool AccentRed;
         public bool Animations = true;
+        public string Language = L.Default;
         public bool ReadOnly;
 
         // Choice for a model this app was not tested on: "model|control" or "model|view".
@@ -185,6 +186,9 @@ namespace X14FanControl
                         case "accent":
                             s.AccentRed = val.Equals("red", StringComparison.OrdinalIgnoreCase);
                             break;
+                        case "language":
+                            if (L.IsSupported(val)) s.Language = val;
+                            break;
                         case "unknownmodel":
                             if (val.Length <= 200) s.modelChoice = val;
                             break;
@@ -213,6 +217,7 @@ namespace X14FanControl
                     "layout=" + (GamingLayout ? "gaming" : "classic"),
                     "accent=" + (AccentRed ? "red" : "cyan"),
                     "animations=" + (Animations ? "on" : "off"),
+                    "language=" + Language,
                     "unknownmodel=" + modelChoice
                 });
             }

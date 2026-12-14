@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -326,6 +326,19 @@ namespace X14FanControl
                     try { a.Animate(SnapDt); } catch { }
                 }
             }
+        }
+
+        /// <summary>Forgets controls that were disposed (the window rebuilds its views when the language changes).</summary>
+        public static void Prune()
+        {
+            known.RemoveAll(Dead);
+            items.RemoveAll(Dead);
+        }
+
+        private static bool Dead(IAnimated a)
+        {
+            var c = a as Control;
+            return c != null && c.IsDisposed;
         }
 
         private static void Tick(object sender, EventArgs e)
@@ -718,7 +731,7 @@ namespace X14FanControl
             }
 
             // texts
-            string vs = off ? "AUS" : Math.Round(val).ToString("0");
+            string vs = off ? L.TU("off") : Math.Round(val).ToString("0");
             Font vf = G.Head(26f);
             Font uf = G.Head(11f);
             Size vsz = TextRenderer.MeasureText(g, vs, vf, Size.Empty, TextFormatFlags.NoPadding);
@@ -789,7 +802,7 @@ namespace X14FanControl
         // still or run backwards: 5200 rpm -> 60°/s -> 4°/frame.
         private const float DegPerRpmSecond = 0.0115f;
 
-        public string Label = "LÜFTER";
+        public string Label = "FAN";
         public float Max = 5200;
         private float rpm, angle;
         private string sub = "";
@@ -934,7 +947,7 @@ namespace X14FanControl
                 int lw = G.MeasureSpaced(g, Label, lf, 2.5f * k);
                 G.DrawSpaced(g, Label, lf, G.Muted, (int)(cx - lw / 2f), vy - lf.Height, 2.5f * k);
                 Font uf = G.Body(8f);
-                const string u = "U/MIN";
+                string u = L.TU("rpm");
                 Size usz = TextRenderer.MeasureText(g, u, uf, Size.Empty, TextFormatFlags.NoPadding);
                 TextRenderer.DrawText(g, u, uf, new Point((int)(cx - usz.Width / 2f), vy + vsz.Height), G.Accent, TextFormatFlags.NoPadding);
                 if (sub.Length > 0)

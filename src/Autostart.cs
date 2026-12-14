@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Reflection;
 using System.Security;
@@ -97,7 +97,7 @@ namespace X14FanControl
                 while (read < bytes.Length)
                 {
                     int n = fs.Read(bytes, read, bytes.Length - read);
-                    if (n <= 0) throw new IOException("Programmdatei konnte nicht gelesen werden.");
+                    if (n <= 0) throw new IOException(L.T("Could not read the program file."));
                     read += n;
                 }
             }
@@ -110,7 +110,7 @@ namespace X14FanControl
             }
             catch (IOException)
             {
-                throw new IOException("Die installierte Kopie läuft gerade (" + InstalledExe + "). Bitte diese zuerst beenden.");
+                throw new IOException(L.F("The installed copy is running ({0}). Please close it first.", InstalledExe));
             }
             finally
             {
@@ -184,7 +184,7 @@ namespace X14FanControl
             string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n" +
                 "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
-                "  <RegistrationInfo><Description>X14 Fan Control beim Anmelden im Infobereich starten</Description></RegistrationInfo>\r\n" +
+                "  <RegistrationInfo><Description>Starts X14 Fan Control in the notification area at sign-in</Description></RegistrationInfo>\r\n" +
                 "  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + SecurityElement.Escape(user) + "</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>\r\n" +
                 "  <Principals><Principal id=\"Author\"><UserId>" + SecurityElement.Escape(user) + "</UserId>" +
                 "<LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n" +
@@ -217,7 +217,7 @@ namespace X14FanControl
             }
             catch (TargetInvocationException ex)
             {
-                throw new InvalidOperationException("Aufgabe konnte nicht angelegt werden: " +
+                throw new InvalidOperationException(L.T("Could not create the task:") + " " +
                     (ex.InnerException != null ? ex.InnerException.Message : ex.Message));
             }
         }

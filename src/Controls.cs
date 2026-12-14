@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -169,12 +169,25 @@ namespace X14FanControl
             Invalidate();
         }
 
+        /// <summary>Takes over the history of another graph (the window is rebuilt when the language changes).</summary>
+        public void CopyFrom(HistoryGraph other)
+        {
+            if (other == null) return;
+            Array.Copy(other.cpu, cpu, Capacity);
+            Array.Copy(other.gpu, gpu, Capacity);
+            Array.Copy(other.sys, sys, Capacity);
+            Array.Copy(other.rpm, rpm, Capacity);
+            head = other.head;
+            count = other.count;
+            Invalidate();
+        }
+
         private float At(float[] a, int i)
         {
             return a[(head - count + i + Capacity) % Capacity];
         }
 
-        private string T(string s) { return theme.Uppercase ? s.ToUpperInvariant() : s; }
+        private string T(string s) { return theme.Uppercase ? L.Up(s) : s; }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -215,11 +228,11 @@ namespace X14FanControl
             int ly = (int)(7 * k);
             x = Legend(g, x, ly, theme.Cpu, "CPU", k);
             x = Legend(g, x, ly, theme.Gpu, "GPU", k);
-            x = Legend(g, x, ly, theme.Sys, T("System"), k);
-            Legend(g, x, ly, theme.Fan, theme.Uppercase ? "LÜFTER" : "Lüfter (U/min, rechts)", k);
+            x = Legend(g, x, ly, theme.Sys, T(L.T("System")), k);
+            Legend(g, x, ly, theme.Fan, theme.Uppercase ? L.TU("Fan") : L.T("Fan (rpm, right)"), k);
             if (!theme.Uppercase)
             {
-                const string span = "letzte 5 Minuten";
+                string span = L.T("last 5 minutes");
                 Size ssz = TextRenderer.MeasureText(span, font);
                 TextRenderer.DrawText(g, span, font, new Point(plot.Right - ssz.Width, ly), theme.Muted);
             }
@@ -484,7 +497,7 @@ namespace X14FanControl
             if (!float.IsNaN(liveTemp))
             {
                 float x = X(r, Math.Max(FanCurve.MinTemp, Math.Min(FanCurve.MaxTemp, liveTemp)));
-                string s = (theme.Uppercase ? "JETZT " : "jetzt ") + Math.Round(liveTemp) + " °C" + (livePct >= 0 ? " → " + livePct + " %" : "");
+                string s = (theme.Uppercase ? L.TU("now") : L.T("now")) + " " + Math.Round(liveTemp) + " °C" + (livePct >= 0 ? " → " + livePct + " %" : "");
                 Size sz = TextRenderer.MeasureText(s, font);
                 int tx = (int)x + (int)(5 * k);
                 if (tx + sz.Width > r.Right) tx = (int)x - sz.Width - (int)(5 * k);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Management;
 using System.Runtime.InteropServices;
@@ -54,6 +54,19 @@ namespace X14FanControl
                 try { BufferedGraphicsManager.Current.MaximumBuffer = SystemInformation.VirtualScreen.Size; } catch { }
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 
+                AppSettings settings;
+#if DEVTOOLS
+                if (demo)
+                {
+                    settings = new AppSettings { ReadOnly = true, Mode = ControlMode.Curve, GamingLayout = HasArg(args, "--gaming"), Animations = !HasArg(args, "--noanim") };
+                    string lang = ArgValue(args, "--lang");
+                    if (lang != null && L.IsSupported(lang)) settings.Language = lang;
+                }
+                else
+#endif
+                settings = AppSettings.Load();
+                L.Set(settings.Language);
+
                 IFanBackend backend;
                 try
                 {
@@ -61,18 +74,11 @@ namespace X14FanControl
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Die Acer-Lüftersteuerung ist nicht verfügbar:\n\n" + ex.Message +
-                                    "\n\nDie App muss als Administrator laufen.",
+                    MessageBox.Show(L.T("Acer fan control is not available:") + "\n\n" + ex.Message +
+                                    "\n\n" + L.T("The app must run as administrator."),
                                     "X14 Fan Control", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
-
-                AppSettings settings;
-#if DEVTOOLS
-                if (demo) settings = new AppSettings { ReadOnly = true, Mode = ControlMode.Curve, GamingLayout = HasArg(args, "--gaming"), Animations = !HasArg(args, "--noanim") };
-                else
-#endif
-                settings = AppSettings.Load();
 
                 // Unknown model: ask once whether to only show values or to control the fan anyway.
                 bool viewOnly = false;
@@ -84,18 +90,13 @@ namespace X14FanControl
                         bool? choice = settings.ModelChoiceFor(model);
                         if (choice == null)
                         {
-                            DialogResult r = MessageBox.Show(
-                                "Dieses Gerät wurde nicht getestet: " + (model.Length > 0 ? model : "(unbekanntes Modell)") + "\n\n" +
-                                "Die App ist für das Acer Swift X 14 (SFX14-71G) gebaut. Auf anderen Modellen können " +
-                                "Sensoren und Lüftersteuerung anders funktionieren.\n\n" +
-                                "Ja\t= nur Temperaturen anzeigen, Lüfter nicht steuern (empfohlen)\n" +
-                                "Nein\t= Lüfter trotzdem steuern (auf eigene Gefahr)\n" +
-                                "Abbrechen\t= beenden\n\n" +
-                                "Die Wahl wird für dieses Modell gespeichert.",
-                                "X14 Fan Control – nicht getestetes Modell",
-                                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1);
-                            if (r == DialogResult.Cancel) { backend.Dispose(); return 0; }
-                            choice = r == DialogResult.No;
+                            int r = ChoiceDialog.Show(
+                                "X14 Fan Control – " + L.T("untested model"),
+                                L.F("This device has not been tested: {0}\n\nThe app is built for the Acer Swift X 14 (SFX14-71G). On other models, sensors and fan control may work differently.\n\nThe choice is saved for this model.",
+                                    model.Length > 0 ? model : L.T("(unknown model)")),
+                                new[] { L.T("Only show values (recommended)"), L.T("Control the fan anyway (at your own risk)"), L.T("Exit") });
+                            if (r != 0 && r != 1) { backend.Dispose(); return 0; }
+                            choice = r == 1;
                             settings.SetModelChoice(model, choice.Value);
                             settings.Save();
                         }
@@ -119,7 +120,7 @@ namespace X14FanControl
                 AppDomain.CurrentDomain.UnhandledException += delegate { controller.Shutdown(); };
                 Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e)
                 {
-                    MessageBox.Show("Unerwarteter Fehler:\n\n" + e.Exception.Message, "X14 Fan Control",
+                    MessageBox.Show(L.T("Unexpected error:") + "\n\n" + e.Exception.Message, "X14 Fan Control",
                                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 };
 
@@ -144,7 +145,7 @@ namespace X14FanControl
                         }
 
 #if DEVTOOLS
-                        if (snapshot != null) StartSnapshot(form, snapshot);
+                        if (snapshot != null) StartSnapshot(form, snapshot, ArgValue(args, "--switchto"));
 #endif
 
                         controller.Configure(settings);
@@ -184,12 +185,13 @@ namespace X14FanControl
         }
 
 #if DEVTOOLS
-        private static void StartSnapshot(MainForm form, string snapshot)
+        private static void StartSnapshot(MainForm form, string snapshot, string switchTo)
         {
             form.StartPosition = FormStartPosition.Manual;
             form.Location = new Point(-32000, -32000);
             form.ShowInTaskbar = false;
             // Stage 1: classic layout, stage 2: gaming (cyan), stage 3: gaming (red).
+            // With --switchto xx: stage 4 switches the language at run time, stage 5 saves both layouts again.
             string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(snapshot));
             string name = System.IO.Path.GetFileNameWithoutExtension(snapshot);
             int stage = 0;
@@ -211,10 +213,21 @@ namespace X14FanControl
                     form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_gaming.png"));
                     form.SetAccent(true);
                 }
+                else if (stage == 3)
+                {
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_gaming_red.png"));
+                    if (switchTo == null) { t.Stop(); form.ExitApp(); return; }
+                    form.SetLanguage(switchTo);
+                }
+                else if (stage == 4)
+                {
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_switched_gaming.png"));
+                    form.SetLayout(false);
+                }
                 else
                 {
                     t.Stop();
-                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_gaming_red.png"));
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_switched_classic.png"));
                     form.ExitApp();
                 }
             };

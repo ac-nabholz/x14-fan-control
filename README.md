@@ -31,11 +31,14 @@ temperatures, fan speed and power draw.
   power limit, with a 5-minute history graph.
 - **Two layouts:** a plain classic layout and a dark gaming layout with animated gauges
   (accent colour cyan or red, animations can be switched off).
+- **Menu bar** in both layouts (file, fan mode, view, settings, help).
 - **Tray icon** with the current CPU temperature, quick mode menu, close-to-tray.
 - **Autostart** at logon without a UAC prompt (optional).
 - No internet access, no telemetry, no driver installation.
 
-The user interface is currently in **German**.
+**Languages:** English (default), Deutsch, Français, Español, Italiano, Русский, Türkçe, 中文.
+Switch under *Settings → Language*; the window changes at once, no restart needed.
+Corrections from native speakers are welcome (the texts are in [src/Lang.cs](src/Lang.cs)).
 
 ## Requirements
 
@@ -80,19 +83,19 @@ gh attestation verify .\X14FanControl.exe --repo ac-nabholz/x14-fan-control
 
 | Mode | What happens |
 |---|---|
-| **Automatisch (Acer)** | The laptop controls the fan, as without this app. If the app never changed the fan, it does not touch it at all. |
+| **Automatic (Acer)** | The laptop controls the fan, as without this app. If the app never changed the fan, it does not touch it at all. |
 | **Maximum** | Full fan speed. |
-| **Manuell** | Fixed speed in percent. Type a number and press Enter, use ↑/↓ (Shift = ±5), the slider or the preset buttons. |
-| **Lüfterkurve** | Fan speed follows the temperature according to your curve. |
+| **Manual** | Fixed speed in percent. Type a number and press Enter, use ↑/↓ (Shift = ±5), the slider or the preset buttons. |
+| **Fan curve** | Fan speed follows the temperature according to your curve. |
 
 - Closing the window keeps the app running in the notification area (can be turned off).
-  Right-click the tray icon → *Beenden* to exit.
+  Right-click the tray icon → *Exit* (or *File → Exit*) to quit.
 - On exit the fan is handed back to the laptop's automatic control.
 - Settings are saved in `%APPDATA%\X14FanControl\settings.ini`.
 
 ### Autostart
 
-*Mit Windows starten* creates a scheduled task that starts the app at logon with administrator
+*Settings → Start with Windows* creates a scheduled task that starts the app at logon with administrator
 rights and without a UAC prompt. For security, the task never starts the exe from your
 download folder. Instead the app copies itself to `C:\Program Files\X14FanControl\`, which only
 administrators can change, and the task starts that copy. When you start a newer version

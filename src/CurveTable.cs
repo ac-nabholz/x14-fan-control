@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -31,13 +31,13 @@ namespace X14FanControl
 
             var colT = new DataGridViewTextBoxColumn
             {
-                HeaderText = dark ? "TEMP °C" : "Temperatur (°C)",
+                HeaderText = dark ? L.TU("Temp") + " °C" : L.T("Temperature (°C)"),
                 ValueType = typeof(int),
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
             var colP = new DataGridViewTextBoxColumn
             {
-                HeaderText = dark ? "LÜFTER %" : "Lüfter (%)",
+                HeaderText = dark ? L.TU("Fan") + " %" : L.T("Fan") + " (%)",
                 ValueType = typeof(int),
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
@@ -149,20 +149,20 @@ namespace X14FanControl
             string err = null;
             if (!int.TryParse(Convert.ToString(e.FormattedValue).Trim(), out v))
             {
-                err = "Bitte eine ganze Zahl eingeben.";
+                err = L.T("Please enter a whole number.");
             }
             else if (e.ColumnIndex == 0)
             {
-                if (v < FanCurve.MinTemp || v > FanCurve.MaxTemp) err = "Temperatur muss zwischen 20 und 100 °C liegen.";
+                if (v < FanCurve.MinTemp || v > FanCurve.MaxTemp) err = L.T("Temperature must be between 20 and 100 °C.");
                 else
                 {
                     for (int i = 0; i < points.Count; i++)
-                        if (i != e.RowIndex && points[i].Temp == v) err = "Diese Temperatur ist schon ein Kurvenpunkt.";
+                        if (i != e.RowIndex && points[i].Temp == v) err = L.T("This temperature is already a curve point.");
                 }
             }
             else if (v < 0 || v > 100)
             {
-                err = "Drehzahl muss zwischen 0 und 100 % liegen.";
+                err = L.T("Speed must be between 0 and 100 %.");
             }
 
             if (err != null)

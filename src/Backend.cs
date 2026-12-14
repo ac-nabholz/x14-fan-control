@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Management;
 
 namespace X14FanControl
@@ -41,7 +41,7 @@ namespace X14FanControl
                 }
             }
             if (obj == null)
-                throw new InvalidOperationException("Die Acer-WMI-Schnittstelle (AcerGamingFunction) wurde nicht gefunden.");
+                throw new InvalidOperationException(L.T("The Acer WMI interface (AcerGamingFunction) was not found."));
         }
 
         private ulong Get(string method, uint input)
@@ -67,7 +67,7 @@ namespace X14FanControl
                     object v = outParams["gmOutput"];
                     uint status = v == null ? 0u : Convert.ToUInt32(v);
                     if ((status & 0xFF) != 0)
-                        throw new InvalidOperationException(method + " meldet Status 0x" + status.ToString("X"));
+                        throw new InvalidOperationException(method + " returned status 0x" + status.ToString("X"));
                 }
             }
         }
@@ -76,7 +76,7 @@ namespace X14FanControl
         {
             ulong r = Get("GetGamingSysInfo", (uint)(0x01 | (id << 8)));
             if ((r & 0xFF) != 0)
-                throw new InvalidOperationException("Sensor 0x" + id.ToString("X2") + " meldet Status 0x" + (r & 0xFF).ToString("X2"));
+                throw new InvalidOperationException("Sensor 0x" + id.ToString("X2") + " returned status 0x" + (r & 0xFF).ToString("X2"));
             return (int)((r >> 8) & 0xFFFF);
         }
 

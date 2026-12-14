@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -26,8 +26,15 @@ namespace X14FanControl
         private readonly bool demo;
         private bool allowVisible, exiting, balloonShown, syncing, autostartOn;
 
+        public const string ProjectUrl = "https://github.com/ac-nabholz/x14-fan-control";
+
         private NotifyIcon tray;
         private ToolStripMenuItem miAuto, miMax, miManual, miCurve;
+
+        // menu bar (both layouts)
+        private MenuStrip menuBar;
+        private ToolStripMenuItem mAuto, mMax, mManual, mCurve, mClassic, mGaming, mCyan, mRed, mAnim, mAutostart, mTray;
+        private ToolStripMenuItem[] mLangs;
         private Icon appIcon, trayIcon;
         private IntPtr appIconHandle, trayIconHandle;
         private string lastIconKey;
@@ -68,29 +75,20 @@ namespace X14FanControl
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Segoe UI", 9F);
-            Text = "X14 Fan Control – Swift X 14" + (demo ? "  (Demo-Modus, simulierte Werte)" : "");
+            Text = WindowTitle();
             Icon = appIcon;
             BackColor = Palette.Back;
-            ClientSize = new Size(1100, 790);
-            MinimumSize = new Size(960, 720);
+            ClientSize = new Size(1100, 814);
+            MinimumSize = new Size(960, 744);
             StartPosition = FormStartPosition.CenterScreen;
 
-            classicHost = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Back };
-            BuildClassicLayout();
-            gamingView = new GamingView(this) { Dock = DockStyle.Fill, Visible = false };
-            Controls.Add(gamingView);
-            Controls.Add(classicHost);
+            BuildViews();
+            AddViews();
             BuildTray();
 
             ResumeLayout(false);
             PerformLayout();
-
-            // WinForms (.NET Framework) scales NumericUpDown margins several times on high-DPI screens:
-            // reset them after auto-scaling.
-            float k = CurrentAutoScaleDimensions.Width / 96f;
-            numManual.Margin = new Padding((int)(3 * k), (int)(2 * k), (int)(3 * k), 0);
-            numHyst.Margin = new Padding((int)(3 * k), (int)(4 * k), (int)(3 * k), 0);
-            numFailsafe.Margin = new Padding((int)(3 * k), (int)(4 * k), (int)(3 * k), 0);
+            FixNumericMargins();
 
             applyTimer = new System.Windows.Forms.Timer { Interval = 250 };
             applyTimer.Tick += delegate { applyTimer.Stop(); Commit(); };
@@ -103,6 +101,198 @@ namespace X14FanControl
             SystemEvents.SessionEnding += OnSessionEnding;
 
             if (!IsHandleCreated) CreateHandle();
+        }
+
+        private string WindowTitle()
+        {
+            return "X14 Fan Control – Swift X 14" + (demo ? "  (" + L.T("Demo mode, simulated values") + ")" : "");
+        }
+
+        /// <summary>Creates both layouts and the menu bar in the current language (not yet added to the window).</summary>
+        private void BuildViews()
+        {
+            classicHost = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Back };
+            BuildClassicLayout();
+            gamingView = new GamingView(this) { Dock = DockStyle.Fill, Visible = false };
+            menuBar = BuildMenu();
+        }
+
+        private void AddViews()
+        {
+            // Docking order: the control added last is placed first (the menu bar on top).
+            Controls.Add(gamingView);
+            Controls.Add(classicHost);
+            Controls.Add(menuBar);
+            MainMenuStrip = menuBar;
+        }
+
+        /// <summary>
+        /// WinForms (.NET Framework) scales NumericUpDown margins several times on high-DPI screens:
+        /// reset them after auto-scaling.
+        /// </summary>
+        private void FixNumericMargins()
+        {
+            float k = CurrentAutoScaleDimensions.Width / 96f;
+            numManual.Margin = new Padding((int)(3 * k), (int)(2 * k), (int)(3 * k), 0);
+            numHyst.Margin = new Padding((int)(3 * k), (int)(4 * k), (int)(3 * k), 0);
+            numFailsafe.Margin = new Padding((int)(3 * k), (int)(4 * k), (int)(3 * k), 0);
+        }
+
+        // ===================================================================== language
+
+        public void SetLanguage(string code)
+        {
+            if (!L.IsSupported(code) || code == L.Code) return;
+            // Rebuild after the menu that was clicked has closed (it is replaced as well).
+            BeginInvoke(new Action(delegate { ApplyLanguage(code); }));
+        }
+
+        /// <summary>Switches the language without a restart: both layouts and the menus are built again.</summary>
+        private void ApplyLanguage(string code)
+        {
+            settings.Language = code;
+            settings.Save();
+            L.Set(code);
+
+            Panel oldClassic = classicHost;
+            GamingView oldGaming = gamingView;
+            MenuStrip oldMenu = menuBar;
+            HistoryGraph oldGraph = graph;
+
+            SuspendLayout();
+            BuildViews();
+            graph.CopyFrom(oldGraph);
+            gamingView.Graph.CopyFrom(oldGaming.Graph);
+
+            // Controls added after the window was auto-scaled are not scaled by WinForms.
+            float k = CurrentAutoScaleDimensions.Width / 96f;
+            if (Math.Abs(k - 1f) > 0.01f)
+            {
+                var f = new SizeF(k, k);
+                classicHost.Scale(f);
+                gamingView.Scale(f);
+                menuBar.Scale(f);
+            }
+
+            Controls.Remove(oldMenu);
+            Controls.Remove(oldClassic);
+            Controls.Remove(oldGaming);
+            AddViews();
+            ResumeLayout(true);
+            FixNumericMargins();
+
+            oldMenu.Dispose();
+            oldClassic.Dispose();
+            oldGaming.Dispose();
+            Anim.Prune();
+
+            ContextMenuStrip oldTrayMenu = tray.ContextMenuStrip;
+            tray.ContextMenuStrip = BuildTrayMenu();
+            if (oldTrayMenu != null) oldTrayMenu.Dispose();
+
+            Text = WindowTitle();
+            statusHoldUntil = DateTime.MinValue;
+            statusLabel.Text = L.T("Starting…");
+            ShowLayout(settings.GamingLayout);
+            SyncAll();
+        }
+
+        // ===================================================================== menu bar
+
+        private static ToolStripMenuItem Item(string text, EventHandler click)
+        {
+            return new ToolStripMenuItem(text, null, click);
+        }
+
+        private MenuStrip BuildMenu()
+        {
+            var ms = new MenuStrip { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(8, 2, 0, 2) };
+
+            var file = new ToolStripMenuItem(L.T("File"));
+            file.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                Item(L.T("Hide to notification area"), delegate { allowVisible = false; Hide(); }),
+                new ToolStripSeparator(),
+                Item(L.T("Exit"), delegate { ExitApp(); })
+            });
+
+            var fan = new ToolStripMenuItem(L.T("Fan"));
+            mAuto = Item(L.T("Automatic (Acer)"), delegate { SetMode(ControlMode.Auto); });
+            mMax = Item(L.T("Maximum"), delegate { SetMode(ControlMode.Max); });
+            mManual = Item(L.T("Manual"), delegate { SetMode(ControlMode.Manual); });
+            mCurve = Item(L.T("Fan curve"), delegate { SetMode(ControlMode.Curve); });
+            fan.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                mAuto, mMax, mManual, mCurve, new ToolStripSeparator(),
+                Item(L.T("Reset curve to default"), delegate { ResetCurve(); })
+            });
+
+            var view = new ToolStripMenuItem(L.T("View"));
+            mClassic = Item(L.T("Classic layout"), delegate { SetLayout(false); });
+            mGaming = Item(L.T("Gaming layout"), delegate { SetLayout(true); });
+            var accent = new ToolStripMenuItem(L.T("Accent colour"));
+            mCyan = Item(L.T("Cyan"), delegate { SetAccent(false); });
+            mRed = Item(L.T("Red"), delegate { SetAccent(true); });
+            accent.DropDownItems.AddRange(new ToolStripItem[] { mCyan, mRed });
+            mAnim = Item(L.T("Animations"), delegate { SetAnimations(!settings.Animations); });
+            view.DropDownItems.AddRange(new ToolStripItem[] { mClassic, mGaming, new ToolStripSeparator(), accent, mAnim });
+
+            var options = new ToolStripMenuItem(L.T("Settings"));
+            var lang = new ToolStripMenuItem(L.T("Language"));
+            mLangs = new ToolStripMenuItem[L.Codes.Length];
+            for (int i = 0; i < L.Codes.Length; i++)
+            {
+                string code = L.Codes[i];
+                mLangs[i] = Item(L.NativeNames[i], delegate { SetLanguage(code); });
+                mLangs[i].Checked = code == L.Code;
+                lang.DropDownItems.Add(mLangs[i]);
+            }
+            mAutostart = Item(L.T("Start with Windows"), delegate { SetAutostart(!autostartOn); });
+            mTray = Item(L.T("Close → notification area"), delegate { SetCloseToTray(!settings.CloseToTray); });
+            options.DropDownItems.AddRange(new ToolStripItem[] { lang, new ToolStripSeparator(), mAutostart, mTray });
+
+            var help = new ToolStripMenuItem(L.T("Help"));
+            help.DropDownItems.AddRange(new ToolStripItem[]
+            {
+                Item(L.T("Project page on GitHub"), delegate { OpenUrl(ProjectUrl); }),
+                Item(L.T("Check for updates"), delegate { OpenUrl(ProjectUrl + "/releases"); }),
+                Item(L.T("Report a problem"), delegate { OpenUrl(ProjectUrl + "/issues"); }),
+                new ToolStripSeparator(),
+                Item(L.T("About X14 Fan Control"), delegate { ShowAbout(); })
+            });
+
+            ms.Items.AddRange(new ToolStripItem[] { file, fan, view, options, help });
+            return ms;
+        }
+
+        /// <summary>
+        /// Opens a web page. This program runs as administrator; starting the browser directly would give it
+        /// admin rights too. explorer.exe hands the address to the user's normal (unelevated) desktop instead.
+        /// </summary>
+        private static void OpenUrl(string url)
+        {
+            if (!url.StartsWith(ProjectUrl, StringComparison.Ordinal)) return;
+            try
+            {
+                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                System.Diagnostics.Process.Start(explorer, "\"" + url + "\"");
+            }
+            catch { }
+        }
+
+        private void ShowAbout()
+        {
+            MessageBox.Show(this, L.F("Version {0}\n\nFan control and temperature monitor for the Acer Swift X 14 (SFX14-71G).\nFree and open source (MIT License). Not affiliated with Acer.\n\nUse at your own risk.",
+                                      Application.ProductVersion) + "\n\n" + ProjectUrl,
+                            L.T("About X14 Fan Control"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void ApplyMenuTheme()
+        {
+            if (menuBar == null) return;
+            bool dark = settings.GamingLayout;
+            menuBar.Renderer = new MenuRenderer(dark);
+            menuBar.BackColor = dark ? G.Back : Color.White;
         }
 
         // ===================================================================== classic layout
@@ -129,8 +319,8 @@ namespace X14FanControl
             for (int i = 0; i < 4; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
             tileCpu = new ValueTile("CPU", Palette.Cpu);
             tileGpu = new ValueTile("GPU  (RTX 4050)", Palette.Gpu);
-            tileSys = new ValueTile("System", Palette.Sys);
-            tileFan = new ValueTile("Lüfter", Palette.Fan);
+            tileSys = new ValueTile(L.T("System"), Palette.Sys);
+            tileFan = new ValueTile(L.T("Fan"), Palette.Fan);
             ValueTile[] all = { tileCpu, tileGpu, tileSys, tileFan };
             for (int i = 0; i < all.Length; i++)
             {
@@ -144,39 +334,39 @@ namespace X14FanControl
 
             // ---- mode buttons + layout switch
             var modeRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
-            var modeLabel = MakeLabel("Lüftermodus:", 9);
+            var modeLabel = MakeLabel(L.Colon("Fan mode"), 9);
             modeLabel.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             modeRow.Controls.Add(modeLabel);
-            rbAuto = MakeModeButton("Automatisch (Acer)", ControlMode.Auto);
-            rbMax = MakeModeButton("Maximum", ControlMode.Max);
-            rbManual = MakeModeButton("Manuell (feste %)", ControlMode.Manual);
-            rbCurve = MakeModeButton("Lüfterkurve", ControlMode.Curve);
+            rbAuto = MakeModeButton(L.T("Automatic (Acer)"), ControlMode.Auto);
+            rbMax = MakeModeButton(L.T("Maximum"), ControlMode.Max);
+            rbManual = MakeModeButton(L.T("Manual (fixed %)"), ControlMode.Manual);
+            rbCurve = MakeModeButton(L.T("Fan curve"), ControlMode.Curve);
             modeRow.Controls.AddRange(new Control[] { rbAuto, rbMax, rbManual, rbCurve });
-            tgClassicLayout = new ToggleSwitch(false, "Gaming-Layout") { Margin = new Padding(36, 3, 0, 0) };
+            tgClassicLayout = new ToggleSwitch(false, L.T("Gaming layout")) { Margin = new Padding(28, 3, 0, 0) };
             tgClassicLayout.CheckedChanged += delegate { if (!syncing) SetLayout(tgClassicLayout.Checked); };
             modeRow.Controls.Add(tgClassicLayout);
 
             // ---- settings row (bottom)
             var settingsRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
-            cbSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
-            cbSource.Items.AddRange(new object[] { "heißester Wert (CPU / GPU)", "nur CPU", "nur GPU" });
+            cbSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+            cbSource.Items.AddRange(new object[] { L.T("Hottest value (CPU / GPU)"), L.T("CPU only"), L.T("GPU only") });
             cbSource.SelectedIndexChanged += delegate { if (syncing) return; settings.Source = (CurveSource)cbSource.SelectedIndex; OptionsChanged(); };
             numHyst = new NumericUpDown { Minimum = 0, Maximum = 10, Width = 48 };
             numHyst.ValueChanged += delegate { if (syncing) return; settings.Hysteresis = (int)numHyst.Value; OptionsChanged(); };
             numFailsafe = new NumericUpDown { Minimum = 70, Maximum = 100, Width = 54 };
             numFailsafe.ValueChanged += delegate { if (syncing) return; settings.FailsafeTemp = (int)numFailsafe.Value; OptionsChanged(); };
-            chkTray = new CheckBox { Text = "Schließen → Infobereich", AutoSize = true, Margin = new Padding(18, 6, 3, 0) };
+            chkTray = new CheckBox { Text = L.T("Close → notification area"), AutoSize = true, Margin = new Padding(18, 6, 3, 0) };
             chkTray.CheckedChanged += delegate { if (!syncing) SetCloseToTray(chkTray.Checked); };
-            chkAutostart = new CheckBox { Text = "Mit Windows starten", AutoSize = true, Margin = new Padding(12, 6, 3, 0) };
+            chkAutostart = new CheckBox { Text = L.T("Start with Windows"), AutoSize = true, Margin = new Padding(12, 6, 3, 0) };
             chkAutostart.CheckedChanged += delegate { if (!syncing) SetAutostart(chkAutostart.Checked); };
-            var btnExit = new Button { Text = "Beenden", Width = 90, Height = 27, Margin = new Padding(18, 2, 0, 0) };
+            var btnExit = new Button { Text = L.T("Exit"), AutoSize = true, MinimumSize = new Size(90, 27), Height = 27, Margin = new Padding(18, 2, 0, 0) };
             btnExit.Click += delegate { ExitApp(); };
 
-            var lblHyst = MakeLabel("Hysterese:", 6); lblHyst.Margin = new Padding(16, 6, 3, 0);
-            var lblFail = MakeLabel("Notfall-Maximum ab:", 6); lblFail.Margin = new Padding(16, 6, 3, 0);
+            var lblHyst = MakeLabel(L.Colon("Hysteresis"), 6); lblHyst.Margin = new Padding(16, 6, 3, 0);
+            var lblFail = MakeLabel(L.Colon("Emergency maximum from"), 6); lblFail.Margin = new Padding(16, 6, 3, 0);
             settingsRow.Controls.AddRange(new Control[]
             {
-                MakeLabel("Kurve folgt:", 6), cbSource,
+                MakeLabel(L.Colon("Curve follows"), 6), cbSource,
                 lblHyst, numHyst, MakeLabel("°C", 6),
                 lblFail, numFailsafe, MakeLabel("°C", 6),
                 chkTray, chkAutostart, btnExit
@@ -204,7 +394,7 @@ namespace X14FanControl
             body.Controls.Add(tiles);
 
             var status = new StatusStrip { SizingGrip = false, BackColor = Color.White };
-            statusLabel = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleLeft, Text = "Starte…" };
+            statusLabel = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleLeft, Text = L.T("Starting…") };
             status.Items.Add(statusLabel);
 
             classicHost.Controls.Add(body);
@@ -220,7 +410,9 @@ namespace X14FanControl
                 Appearance = Appearance.Button,
                 FlatStyle = FlatStyle.Flat,
                 TextAlign = ContentAlignment.MiddleCenter,
-                Size = new Size(170, 34),
+                AutoSize = true,
+                MinimumSize = new Size(150, 34),
+                Padding = new Padding(8, 0, 8, 0),
                 Margin = new Padding(8, 0, 0, 0),
                 BackColor = Color.White,
                 Cursor = Cursors.Hand
@@ -242,7 +434,7 @@ namespace X14FanControl
                 Font = new Font("Segoe UI", 9f)
             };
 
-            flow.Controls.Add(MakeLabel("Lüfterdrehzahl in Prozent:", 6));
+            flow.Controls.Add(MakeLabel(L.Colon("Fan speed in percent"), 6));
 
             var numRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 0) };
             numManual = new NumericUpDown
@@ -276,10 +468,8 @@ namespace X14FanControl
 
             var hint = new Label
             {
-                AutoSize = false, Width = 268, Height = 84, ForeColor = Palette.Muted, Margin = new Padding(3, 10, 0, 0),
-                Text = "Tastatur: Zahl tippen + Enter, im Feld ↑/↓ = ±1 %.\n" +
-                       "Am Regler: ←/→ = ±1 %, Bild↑/↓ = ±5 %.\n" +
-                       "Jede Änderung hier schaltet auf „Manuell“."
+                AutoSize = false, Width = 268, Height = 112, ForeColor = Palette.Muted, Margin = new Padding(3, 10, 0, 0),
+                Text = L.T("Keyboard: type a number + Enter, ↑/↓ in the field = ±1 %.\nOn the slider: ←/→ = ±1 %, PgUp/PgDn = ±5 %.\nAny change here switches to “Manual”.")
             };
             flow.Controls.Add(hint);
 
@@ -297,9 +487,9 @@ namespace X14FanControl
             curveTable.ValidationError += ShowValidationError;
 
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true, Padding = new Padding(0, 6, 0, 0) };
-            var bAdd = new Button { Text = "+ Punkt", Width = 64, Height = 27, Margin = new Padding(0, 0, 4, 0) };
-            var bDel = new Button { Text = "– Punkt", Width = 64, Height = 27, Margin = new Padding(0, 0, 4, 0) };
-            var bDef = new Button { Text = "Standard", Width = 68, Height = 27, Margin = new Padding(0) };
+            var bAdd = new Button { Text = L.T("+ Point"), AutoSize = true, MinimumSize = new Size(64, 27), Height = 27, Margin = new Padding(0, 0, 4, 4) };
+            var bDel = new Button { Text = L.T("– Point"), AutoSize = true, MinimumSize = new Size(64, 27), Height = 27, Margin = new Padding(0, 0, 4, 4) };
+            var bDef = new Button { Text = L.T("Default"), AutoSize = true, MinimumSize = new Size(68, 27), Height = 27, Margin = new Padding(0, 0, 0, 4) };
             bAdd.Click += delegate { curveEditor.AddPoint(); };
             bDel.Click += delegate { curveEditor.RemoveSelected(); };
             bDef.Click += delegate { ResetCurve(); };
@@ -307,8 +497,8 @@ namespace X14FanControl
 
             var gridHint = new Label
             {
-                Dock = DockStyle.Bottom, AutoSize = false, Height = 30, ForeColor = Palette.Muted, Padding = new Padding(0, 6, 0, 0),
-                Text = "Werte eintippen, Enter übernimmt."
+                Dock = DockStyle.Bottom, AutoSize = false, Height = 44, ForeColor = Palette.Muted, Padding = new Padding(0, 6, 0, 0),
+                Text = L.T("Type values, Enter applies.")
             };
             right.Controls.Add(curveTable);
             right.Controls.Add(buttons);
@@ -320,9 +510,8 @@ namespace X14FanControl
             curveEditor.SelectedIndexChanged += delegate { if (!syncing) curveTable.SelectedIndex = curveEditor.SelectedIndex; };
             var editorHint = new Label
             {
-                Dock = DockStyle.Bottom, AutoSize = false, Height = 54, ForeColor = Palette.Muted, Padding = new Padding(0, 6, 0, 0),
-                Text = "Maus: Punkt ziehen · Doppelklick = neuer Punkt · Rechtsklick = löschen\n" +
-                       "Tastatur (Diagramm anklicken): ←/→ = °C, ↑/↓ = % (Shift: ±5) · Strg+←/→ = Punkt wählen · Entf / Einfg"
+                Dock = DockStyle.Bottom, AutoSize = false, Height = 72, ForeColor = Palette.Muted, Padding = new Padding(0, 6, 0, 0),
+                Text = L.T("Mouse: drag a point · double-click = new point · right-click = delete\nKeyboard (click the chart first): ←/→ = °C, ↑/↓ = % (Shift: ±5) · Ctrl+←/→ = select point · Del / Ins")
             };
             editorPanel.Controls.Add(curveEditor);
             editorPanel.Controls.Add(editorHint);
@@ -334,20 +523,25 @@ namespace X14FanControl
 
         private void BuildTray()
         {
+            tray = new NotifyIcon { ContextMenuStrip = BuildTrayMenu(), Text = "X14 Fan Control", Icon = appIcon, Visible = true };
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
+        }
+
+        private ContextMenuStrip BuildTrayMenu()
+        {
             var menu = new ContextMenuStrip();
-            var miOpen = new ToolStripMenuItem("Öffnen", null, delegate { ShowFromTray(); });
+            var miOpen = new ToolStripMenuItem(L.T("Open"), null, delegate { ShowFromTray(); });
             miOpen.Font = new Font(miOpen.Font, FontStyle.Bold);
-            miAuto = new ToolStripMenuItem("Automatisch (Acer)", null, delegate { SetMode(ControlMode.Auto); });
-            miMax = new ToolStripMenuItem("Maximum", null, delegate { SetMode(ControlMode.Max); });
-            miManual = new ToolStripMenuItem("Manuell", null, delegate { SetMode(ControlMode.Manual); });
-            miCurve = new ToolStripMenuItem("Lüfterkurve", null, delegate { SetMode(ControlMode.Curve); });
-            var miExit = new ToolStripMenuItem("Beenden", null, delegate { ExitApp(); });
+            miAuto = new ToolStripMenuItem(L.T("Automatic (Acer)"), null, delegate { SetMode(ControlMode.Auto); });
+            miMax = new ToolStripMenuItem(L.T("Maximum"), null, delegate { SetMode(ControlMode.Max); });
+            miManual = new ToolStripMenuItem(L.T("Manual"), null, delegate { SetMode(ControlMode.Manual); });
+            miCurve = new ToolStripMenuItem(L.T("Fan curve"), null, delegate { SetMode(ControlMode.Curve); });
+            var miExit = new ToolStripMenuItem(L.T("Exit"), null, delegate { ExitApp(); });
             menu.Items.AddRange(new ToolStripItem[]
             {
                 miOpen, new ToolStripSeparator(), miAuto, miMax, miManual, miCurve, new ToolStripSeparator(), miExit
             });
-            tray = new NotifyIcon { ContextMenuStrip = menu, Text = "X14 Fan Control", Icon = appIcon, Visible = true };
-            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
+            return menu;
         }
 
         // ===================================================================== IFanHost
@@ -363,7 +557,7 @@ namespace X14FanControl
         {
             if (ViewOnly && m != ControlMode.Auto)
             {
-                SetStatus("Nur-Anzeige-Modus: Auf diesem (nicht getesteten) Modell steuert die App den Lüfter nicht.", Palette.Danger, 5);
+                SetStatus(L.T("View-only mode: on this (untested) model the app does not control the fan."), Palette.Danger, 5);
                 SyncAll();
                 return;
             }
@@ -421,13 +615,13 @@ namespace X14FanControl
                 else Autostart.Disable();
                 autostartOn = value;
                 SetStatus(value
-                    ? "Autostart eingerichtet: startet die geschützte Kopie in " + Autostart.InstallDir + " bei der Anmeldung."
-                    : "Autostart entfernt.", Palette.Text, 5);
+                    ? L.F("Autostart set up: the protected copy in {0} starts when you sign in.", Autostart.InstallDir)
+                    : L.T("Autostart removed."), Palette.Text, 5);
             }
             catch (Exception ex)
             {
                 ok = false;
-                MessageBox.Show(this, "Autostart konnte nicht geändert werden:\n\n" + ex.Message, "X14 Fan Control",
+                MessageBox.Show(this, L.T("Could not change autostart:") + "\n\n" + ex.Message, "X14 Fan Control",
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             SyncAll();
@@ -448,6 +642,7 @@ namespace X14FanControl
             settings.Save();
             G.SetAccent(red);
             gamingView.ApplyAccent();
+            ApplyMenuTheme();
             ApplyWindowTheme();
             SyncAll();
         }
@@ -522,6 +717,7 @@ namespace X14FanControl
             gamingView.Visible = gaming;
             classicHost.Visible = !gaming;
             BackColor = gaming ? G.Back : Palette.Back;
+            ApplyMenuTheme();
             ResumeLayout(true);
             ApplyWindowTheme();
         }
@@ -569,10 +765,10 @@ namespace X14FanControl
             }
             finally { syncing = false; }
 
-            grpManual.Text = settings.Mode == ControlMode.Manual ? "Manuell  ● aktiv" : "Manuell";
-            grpCurve.Text = settings.Mode == ControlMode.Curve
-                ? "Lüfterkurve  ● aktiv"
-                : "Lüfterkurve  (inaktiv – oben „Lüfterkurve“ wählen)";
+            grpManual.Text = L.T("Manual") + (settings.Mode == ControlMode.Manual ? "  ● " + L.T("active") : "");
+            grpCurve.Text = L.T("Fan curve") + (settings.Mode == ControlMode.Curve
+                ? "  ● " + L.T("active")
+                : "  (" + L.T("inactive – choose “Fan curve” above") + ")");
             grpManual.ForeColor = settings.Mode == ControlMode.Manual ? Palette.Accent : Palette.Text;
             grpCurve.ForeColor = settings.Mode == ControlMode.Curve ? Palette.Accent : Palette.Text;
 
@@ -580,7 +776,20 @@ namespace X14FanControl
             miMax.Checked = settings.Mode == ControlMode.Max;
             miManual.Checked = settings.Mode == ControlMode.Manual;
             miCurve.Checked = settings.Mode == ControlMode.Curve;
-            miManual.Text = "Manuell (" + settings.ManualPct + " %)";
+            miManual.Text = L.F("Manual ({0} %)", settings.ManualPct);
+            mManual.Text = L.F("Manual ({0} %)", settings.ManualPct);
+            mAuto.Checked = settings.Mode == ControlMode.Auto;
+            mMax.Checked = settings.Mode == ControlMode.Max;
+            mManual.Checked = settings.Mode == ControlMode.Manual;
+            mCurve.Checked = settings.Mode == ControlMode.Curve;
+            mClassic.Checked = !settings.GamingLayout;
+            mGaming.Checked = settings.GamingLayout;
+            mCyan.Checked = !settings.AccentRed;
+            mRed.Checked = settings.AccentRed;
+            mAnim.Checked = settings.Animations;
+            mAutostart.Checked = autostartOn;
+            mAutostart.Enabled = !demo;
+            mTray.Checked = settings.CloseToTray;
 
             gamingView.SyncFromSettings();
         }
@@ -636,18 +845,19 @@ namespace X14FanControl
             if (IsDisposed) return;
             if (s.Error != null)
             {
-                SetStatus("Fehler beim Zugriff auf den Lüfter-Controller: " + s.Error, Palette.Danger, 0);
+                SetStatus(L.T("Error accessing the fan controller:") + " " + s.Error, Palette.Danger, 0);
                 UpdateTray(s);
                 return;
             }
 
             string cpuW = Fmt.Watts(s.CpuWatts);
-            tileCpu.SetValue(s.CpuTemp + " °C", cpuW != null ? "Prozessor · Leistung " + cpuW : "Prozessor");
-            string gpuW = Fmt.WattsOf(s.GpuWatts, s.GpuLimitWatts, " von ");
-            tileGpu.SetValue(s.GpuTemp > 0 ? s.GpuTemp + " °C" : "aus",
-                s.GpuTemp <= 0 ? "Grafikkarte schläft (spart Strom)" : gpuW != null ? "aktiv · Leistung " + gpuW : "Grafikkarte aktiv");
-            tileSys.SetValue(s.SysTemp + " °C", "Mainboard / Gehäuse");
-            tileFan.SetValue(s.Rpm.ToString("N0") + " U/min", FanShort(s));
+            tileCpu.SetValue(s.CpuTemp + " °C", cpuW != null ? L.T("Processor") + " · " + L.T("Power") + " " + cpuW : L.T("Processor"));
+            string gpuW = Fmt.WattsOf(s.GpuWatts, s.GpuLimitWatts, " " + L.T("of") + " ");
+            tileGpu.SetValue(s.GpuTemp > 0 ? s.GpuTemp + " °C" : L.T("off"),
+                s.GpuTemp <= 0 ? L.T("Graphics card asleep (saving power)")
+                : gpuW != null ? L.T("active") + " · " + L.T("Power") + " " + gpuW : L.T("Graphics card active"));
+            tileSys.SetValue(s.SysTemp + " °C", L.T("Mainboard / case"));
+            tileFan.SetValue(s.Rpm.ToString("N0") + " " + L.T("rpm"), FanShort(s));
             graph.Add(s.CpuTemp, s.GpuTemp, s.SysTemp, s.Rpm);
 
             float input;
@@ -659,21 +869,21 @@ namespace X14FanControl
             gamingView.ShowSnapshot(s, input);
 
             if (s.Failsafe)
-                SetStatus("⚠ Notfall-Maximum aktiv: Grenze von " + settings.FailsafeTemp + " °C erreicht. Lüfter läuft auf Maximum, bis die Temperatur 8 °C darunter liegt.", Palette.Danger, 0);
+                SetStatus(L.F("⚠ Emergency maximum active: limit of {0} °C reached. The fan runs at maximum until the temperature is 8 °C lower.", settings.FailsafeTemp), Palette.Danger, 0);
             else
-                SetStatus((ViewOnly ? "Nur-Anzeige-Modus (nicht getestetes Modell) · " : "") + StatusText(s), Palette.Text, 0);
+                SetStatus((ViewOnly ? L.T("View-only mode (untested model)") + " · " : "") + StatusText(s), Palette.Text, 0);
             UpdateTray(s);
         }
 
         private static string FanShort(Snapshot s)
         {
-            if (s.Failsafe) return "NOTFALL: Maximum";
+            if (s.Failsafe) return L.TU("Emergency") + ": " + L.T("Maximum");
             switch (s.Mode)
             {
-                case ControlMode.Max: return "Maximum";
-                case ControlMode.Manual: return "Manuell · Ziel " + s.TargetPct + " %";
-                case ControlMode.Curve: return "Kurve · Ziel " + s.TargetPct + " %";
-                default: return s.Untouched ? "Acer-Steuerung" : "Automatik";
+                case ControlMode.Max: return L.T("Maximum");
+                case ControlMode.Manual: return L.T("Manual") + " · " + L.T("target") + " " + s.TargetPct + " %";
+                case ControlMode.Curve: return L.T("Curve") + " · " + L.T("target") + " " + s.TargetPct + " %";
+                default: return s.Untouched ? L.T("Acer control") : L.T("Automatic");
             }
         }
 
@@ -681,14 +891,14 @@ namespace X14FanControl
         {
             switch (s.Mode)
             {
-                case ControlMode.Max: return "Lüfter läuft auf Maximum.";
-                case ControlMode.Manual: return "Manuell: Lüfter fest auf " + s.TargetPct + " %.";
+                case ControlMode.Max: return L.T("The fan runs at maximum.");
+                case ControlMode.Manual: return L.F("Manual: fan fixed at {0} %.", s.TargetPct);
                 case ControlMode.Curve:
-                    return "Lüfterkurve: " + Math.Round(s.CurveInput) + " °C → " + s.TargetPct + " %.";
+                    return L.F("Fan curve: {0} °C → {1} %.", Math.Round(s.CurveInput), s.TargetPct);
                 default:
                     return s.Untouched
-                        ? "Automatisch: Der Laptop regelt den Lüfter (Acer-Profil, von dieser App unverändert)."
-                        : "Automatisch: Der Laptop regelt den Lüfter selbst.";
+                        ? L.T("Automatic: the laptop controls the fan (Acer profile, unchanged by this app).")
+                        : L.T("Automatic: the laptop controls the fan itself.");
             }
         }
 
@@ -719,15 +929,15 @@ namespace X14FanControl
             }
 
             string tip;
-            if (s.Error != null) tip = "X14 Fan Control – Fehler";
+            if (s.Error != null) tip = "X14 Fan Control – " + L.T("Error");
             else
             {
-                string mode = s.Failsafe ? "NOTFALL" :
-                              s.Mode == ControlMode.Curve ? "Kurve " + s.TargetPct + "%" :
-                              s.Mode == ControlMode.Manual ? "Manuell " + s.TargetPct + "%" :
+                string mode = s.Failsafe ? L.TU("Emergency") :
+                              s.Mode == ControlMode.Curve ? L.T("Curve") + " " + s.TargetPct + "%" :
+                              s.Mode == ControlMode.Manual ? L.T("Manual") + " " + s.TargetPct + "%" :
                               s.Mode == ControlMode.Max ? "Max" : "Auto";
-                tip = "CPU " + s.CpuTemp + "°C · GPU " + (s.GpuTemp > 0 ? s.GpuTemp + "°C" : "aus") + "\n" +
-                      s.Rpm + " U/min · " + mode;
+                tip = "CPU " + s.CpuTemp + "°C · GPU " + (s.GpuTemp > 0 ? s.GpuTemp + "°C" : L.T("off")) + "\n" +
+                      s.Rpm + " " + L.T("rpm") + " · " + mode;
             }
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             tray.Text = tip;
@@ -854,8 +1064,8 @@ namespace X14FanControl
                 if (!balloonShown)
                 {
                     balloonShown = true;
-                    tray.ShowBalloonTip(4000, "X14 Fan Control läuft weiter",
-                        "Die Lüftersteuerung bleibt im Infobereich aktiv. Rechtsklick auf das Symbol → Beenden.", ToolTipIcon.Info);
+                    tray.ShowBalloonTip(4000, L.T("X14 Fan Control keeps running"),
+                        L.T("Fan control stays active in the notification area. Right-click the icon → Exit."), ToolTipIcon.Info);
                 }
                 return;
             }
