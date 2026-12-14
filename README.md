@@ -119,7 +119,7 @@ Turning autostart off removes the task and the copy.
 
 ## Uninstall
 
-1. Turn off *Mit Windows starten* in the app (removes the task and the copy in Program Files).
+1. Turn off *Settings → Start with Windows* in the app (removes the task and the copy in Program Files).
 2. Exit the app and delete its folder.
 3. Optionally delete `%APPDATA%\X14FanControl`.
 
@@ -133,6 +133,26 @@ No Visual Studio or SDK needed; the C# compiler that ships with Windows is enoug
 
 This creates `X14FanControl.exe`. `.\build.ps1 -Dev` additionally includes test options such as
 a demo mode with simulated values (`--demo`).
+
+If you downloaded the source as a ZIP file, Windows marks the files as coming from the internet,
+and PowerShell may refuse to run `build.ps1` ("running scripts is disabled on this system").
+In the extracted folder, either unblock the files once:
+
+```powershell
+Get-ChildItem -Recurse | Unblock-File
+```
+
+or allow scripts for this one call only:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+A clone made with `git clone` is not affected.
+
+A program you build yourself is not marked as downloaded, so SmartScreen does not warn about it.
+The UAC prompt ("Unknown publisher") still appears, because the app needs administrator rights and
+is not signed.
 
 ## How it works
 
