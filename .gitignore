@@ -1,0 +1,9 @@
+# build output
+*.exe
+*.zip
+dist/
+release/
+
+# local test output
+*-result.txt
+snap*.png

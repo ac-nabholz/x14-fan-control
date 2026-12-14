@@ -1,0 +1,65 @@
+# Builds X14FanControl.exe on GitHub's own Windows machines whenever a release is published,
+# attaches the ZIP and its checksum to the release and adds a build attestation, which proves
+# that the exe was built from this repository's source code.
+# Can also be started by hand (Actions tab > Build release > Run workflow); the result is then
+# only available as a download under that workflow run.
+name: Build release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write       # upload files to the release
+  id-token: write       # build attestation
+  attestations: write   # build attestation
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Package
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $version = if ($env:TAG) { $env:TAG } else { 'dev' }
+          if ($version -notmatch '^[A-Za-z0-9._-]+$') { throw "Unexpected tag name: $version" }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item X14FanControl.exe, README.md, LICENSE dist/
+          $zip = "X14FanControl-$version.zip"
+          Compress-Archive -Path dist/* -DestinationPath $zip
+          $exeHash = (Get-FileHash X14FanControl.exe -Algorithm SHA256).Hash
+          $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "$exeHash  X14FanControl.exe`n$zipHash  $zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+          "ZIP=$zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            X14FanControl.exe
+            ${{ env.ZIP }}
+
+      - name: Upload to release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$env:TAG" "$env:ZIP" SHA256SUMS.txt --clobber
+
+      - name: Keep as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: X14FanControl
+          path: |
+            ${{ env.ZIP }}
+            SHA256SUMS.txt
