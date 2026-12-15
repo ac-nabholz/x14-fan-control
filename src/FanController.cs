@@ -23,6 +23,8 @@ namespace X14FanControl
     public sealed class FanController : IDisposable
     {
         private const int FailsafeRelease = 8;     // failsafe ends when temp fell this far below the limit
+        private const int HardLimit = 100;         // emergency maximum at the latest here, whatever the settings say
+        private const double FailsafeMinSeconds = 10;   // and then for at least this long after the last hot reading
         private const int VerifySeconds = 5;       // re-check that nobody (Acer Quick Access) overrode us
 
         private readonly IFanBackend backend;
@@ -46,6 +48,7 @@ namespace X14FanControl
         private volatile bool touched;
         private int appliedMode = -1, appliedPct = -1, curvePct = -1;
         private bool failsafeActive;
+        private DateTime failsafeSince = DateTime.MinValue;
         private DateTime lastVerify = DateTime.MinValue;
         private volatile bool forceReapply;
         private int errorCount;
@@ -149,9 +152,16 @@ namespace X14FanControl
             bool sensorBad = s.CpuTemp <= 0 || s.CpuTemp > 120;
             bool controlled = m == ControlMode.Manual || m == ControlMode.Curve;
 
+            fs = Math.Min(fs, HardLimit);
             if (!controlled) failsafeActive = false;
-            else if (sensorBad || hottest >= fs) failsafeActive = true;
-            else if (failsafeActive && hottest <= fs - FailsafeRelease) failsafeActive = false;
+            else if (sensorBad || hottest >= fs)
+            {
+                failsafeActive = true;
+                failsafeSince = DateTime.UtcNow;
+            }
+            else if (failsafeActive && hottest <= fs - FailsafeRelease
+                     && (DateTime.UtcNow - failsafeSince).TotalSeconds >= FailsafeMinSeconds)
+                failsafeActive = false;
 
             FanMode want;
             int wantPct = -1;

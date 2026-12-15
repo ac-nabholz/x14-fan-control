@@ -49,8 +49,23 @@ namespace X14FanControl
             if (dark) ApplyDark();
             else
             {
-                BackgroundColor = Color.White;
+                BackgroundColor = Palette.Panel;
                 BorderStyle = BorderStyle.FixedSingle;
+                if (Palette.Dark)
+                {
+                    // classic layout, dark colours
+                    BorderStyle = BorderStyle.None;
+                    GridColor = Palette.Border;
+                    EnableHeadersVisualStyles = false;
+                    ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+                    ColumnHeadersDefaultCellStyle.BackColor = Palette.Field;
+                    ColumnHeadersDefaultCellStyle.ForeColor = Palette.Muted;
+                    ColumnHeadersDefaultCellStyle.SelectionBackColor = Palette.Field;
+                    DefaultCellStyle.BackColor = Palette.Panel;
+                    DefaultCellStyle.ForeColor = Palette.Text;
+                    DefaultCellStyle.SelectionBackColor = Palette.Hover;
+                    DefaultCellStyle.SelectionForeColor = Palette.Text;
+                }
             }
 
             CellValidating += OnCellValidating;
@@ -64,9 +79,9 @@ namespace X14FanControl
             };
             EditingControlShowing += (s, e) =>
             {
-                if (!this.dark) return;
-                e.Control.BackColor = G.Inset;
-                e.Control.ForeColor = G.Text;
+                if (DefaultCellStyle.BackColor.IsEmpty) return;
+                e.Control.BackColor = DefaultCellStyle.BackColor;
+                e.Control.ForeColor = DefaultCellStyle.ForeColor;
             };
         }
 
@@ -90,6 +105,31 @@ namespace X14FanControl
             DefaultCellStyle.SelectionBackColor = G.AccentDeep;
             DefaultCellStyle.SelectionForeColor = G.Accent;
             DefaultCellStyle.Font = G.F("Bahnschrift", 10f);
+            Invalidate();
+        }
+
+        /// <summary>Colours of the forest layout (dark green, wood and amber).</summary>
+        public void ApplyForest()
+        {
+            if (!dark) return;
+            BackgroundColor = Skin.Inset;
+            BorderStyle = BorderStyle.None;
+            GridColor = Color.FromArgb(40, 62, 38);
+            EnableHeadersVisualStyles = false;
+            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+            ColumnHeadersDefaultCellStyle.BackColor = Skin.Drop;
+            ColumnHeadersDefaultCellStyle.ForeColor = Skin.Gold;
+            ColumnHeadersDefaultCellStyle.SelectionBackColor = Skin.Drop;
+            ColumnHeadersDefaultCellStyle.Font = Skin.Serif(9f);
+            ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            DefaultCellStyle.BackColor = Skin.Inset;
+            DefaultCellStyle.ForeColor = Skin.Text;
+            DefaultCellStyle.SelectionBackColor = Color.FromArgb(92, 60, 22);
+            DefaultCellStyle.SelectionForeColor = Skin.Gold;
+            DefaultCellStyle.Font = Skin.Serif(10f);
+            Columns[0].HeaderText = L.T("Temp") + " °C";
+            Columns[1].HeaderText = L.T("Fan") + " %";
             Invalidate();
         }
 

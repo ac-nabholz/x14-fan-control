@@ -130,6 +130,15 @@ namespace X14FanControl
             // ---------------------------------------------------------------- options
             Add("Gaming layout", "Gaming-Layout", "Disposition gaming", "Diseño gaming", "Layout gaming", "Игровой вид", "Oyun görünümü", "游戏布局");
             Add("Classic layout", "Klassisches Layout", "Disposition classique", "Diseño clásico", "Layout classico", "Классический вид", "Klasik görünüm", "经典布局");
+            Add("Profile", "Profil", "Profil", "Perfil", "Profilo", "Профиль", "Profil", "配置");
+            Add("Curve profile", "Kurvenprofil", "Profil de courbe", "Perfil de curva", "Profilo curva", "Профиль кривой", "Eğri profili", "曲线配置");
+            Add("Choosing a profile switches to the fan curve.", "Die Wahl eines Profils schaltet auf die Lüfterkurve.", "Choisir un profil active la courbe.", "Elegir un perfil activa la curva.", "Scegliere un profilo attiva la curva.", "Выбор профиля включает кривую.", "Profil seçmek eğriyi açar.", "选择配置即启用风扇曲线。");
+            Add("Layout", "Layout", "Disposition", "Diseño", "Layout", "Оформление", "Görünüm", "布局");
+            Add("Classic Bright", "Classic Bright", "Classique clair", "Clásico claro", "Classico chiaro", "Классика светлая", "Klasik açık", "经典 浅色");
+            Add("Classic Dark", "Classic Dark", "Classique sombre", "Clásico oscuro", "Classico scuro", "Классика тёмная", "Klasik koyu", "经典 深色");
+            Add("Gaming Blue", "Gaming Blue", "Gaming bleu", "Gaming azul", "Gaming blu", "Игровой синий", "Oyun mavi", "游戏 蓝色");
+            Add("Gaming Red", "Gaming Red", "Gaming rouge", "Gaming rojo", "Gaming rosso", "Игровой красный", "Oyun kırmızı", "游戏 红色");
+            Add("Fantasy", "Fantasy", "Fantasy", "Fantasía", "Fantasy", "Фэнтези", "Fantastik", "奇幻");
             Add("Curve follows", "Kurve folgt", "La courbe suit", "La curva sigue", "La curva segue", "Кривая по", "Eğri kaynağı", "曲线依据");
             Add("Hottest value (CPU / GPU)", "Heißester Wert (CPU / GPU)", "Valeur la plus chaude (CPU / GPU)", "Valor más alto (CPU / GPU)",
                 "Valore più alto (CPU / GPU)", "Самое горячее (CPU / GPU)", "En sıcak değer (CPU / GPU)", "最高温度 (CPU / GPU)");

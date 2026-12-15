@@ -13,9 +13,17 @@ temperatures, fan speed and power draw.
 ![Gaming layout](docs/screenshot-gaming.png)
 
 <details>
-<summary>Classic layout</summary>
+<summary>Classic layout (bright and dark)</summary>
 
-![Classic layout](docs/screenshot-classic.png)
+![Classic Bright](docs/screenshot-classic.png)
+
+![Classic Dark](docs/screenshot-classic-dark.png)
+</details>
+
+<details>
+<summary>Fantasy layout</summary>
+
+![Fantasy layout](docs/screenshot-fantasy.jpg)
 </details>
 
 ## Features
@@ -23,15 +31,20 @@ temperatures, fan speed and power draw.
 - **Fan modes:** Auto (the laptop decides), Maximum, Manual (fixed %), Fan curve.
 - **Fan curve editor:** drag points with the mouse, or type the values in a table. 2–10 points.
   The curve can follow the hottest sensor, the CPU only or the GPU only.
+- **Four curve profiles:** keep four different curves (e.g. quiet, balanced, cool) and switch
+  between them with one click, in the window, the *Fan* menu or the tray menu.
 - **Hysteresis:** the fan speeds up immediately, but only slows down once the temperature
   has dropped by a set amount. This stops it from constantly speeding up and down.
-- **Emergency maximum:** above a set temperature (default 90 °C) the fan runs at full speed
-  until the temperature is 8 °C lower again.
+- **Emergency maximum:** above a set temperature (default 90 °C, at most 100 °C) the fan runs
+  at full speed until the temperature is 8 °C lower again, and for at least 10 seconds.
+  At 100 °C this always happens, whatever the settings say (in Manual and Fan curve mode;
+  in Auto mode the laptop's own control is in charge).
 - **Monitoring:** CPU, GPU and system temperature, fan rpm, CPU package power, GPU power and
   power limit, with a 5-minute history graph.
-- **Two layouts:** a plain classic layout and a dark gaming layout with animated gauges
-  (accent colour cyan or red, animations can be switched off).
-- **Menu bar** in both layouts (file, fan mode, view, settings, help).
+- **Five designs** under *Layout*: Classic Bright, Classic Dark, Gaming Blue, Gaming Red
+  (animated gauges) and Fantasy (a forest look with a turning leaf fan).
+  Animations can be switched off under *Settings*.
+- **Menu bar** in all layouts (File, Fan, Layout, Settings, Help).
 - **Tray icon** with the current CPU temperature, quick mode menu, close-to-tray.
 - **Autostart** at logon without a UAC prompt (optional).
 - No internet access, no telemetry, no driver installation.
@@ -108,6 +121,7 @@ Turning autostart off removes the task and the copy.
 - The app keeps checking every 5 seconds that its fan setting is still active, and re-applies
   it if another tool (e.g. Acer's own software) changed it.
 - If a sensor reports nonsense, or the emergency temperature is reached, the fan goes to full speed.
+  At 100 °C this cannot be turned off and lasts at least 10 seconds.
 - On a normal exit, a crash, logoff or shutdown, the fan is handed back to automatic control.
   **If the process is killed** (e.g. *End task* in Task Manager), the fan may stay at the
   last fixed speed until you start the app again or restart the laptop.
@@ -182,3 +196,5 @@ Please report security problems privately via the repository's *Security* tab
 ## License
 
 [MIT](LICENSE). The software is provided "as is", without warranty of any kind.
+
+The pictures of the Fantasy layout (`src/skin/`) were made with an AI image generator for this project.

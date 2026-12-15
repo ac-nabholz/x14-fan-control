@@ -6,19 +6,59 @@ using System.Windows.Forms;
 
 namespace X14FanControl
 {
+    /// <summary>Colours of the classic layout, bright or dark. Set before the classic layout is built.</summary>
     public static class Palette
     {
-        public static readonly Color Accent = Color.FromArgb(25, 113, 194);
-        public static readonly Color Cpu = Color.FromArgb(232, 89, 12);
-        public static readonly Color Gpu = Color.FromArgb(47, 158, 68);
-        public static readonly Color Sys = Color.FromArgb(134, 142, 150);
-        public static readonly Color Fan = Color.FromArgb(25, 113, 194);
-        public static readonly Color Text = Color.FromArgb(33, 37, 41);
-        public static readonly Color Muted = Color.FromArgb(108, 117, 125);
-        public static readonly Color Border = Color.FromArgb(222, 226, 230);
-        public static readonly Color Grid = Color.FromArgb(236, 238, 241);
-        public static readonly Color Danger = Color.FromArgb(201, 42, 42);
-        public static readonly Color Back = Color.FromArgb(244, 246, 248);
+        public static bool Dark { get; private set; }
+        public static Color Accent, Cpu, Gpu, Sys, Fan, Text, Muted, Border, Grid, Danger, Back;
+        /// <summary>Tiles, charts, buttons, menu and status bar.</summary>
+        public static Color Panel;
+        /// <summary>Input fields.</summary>
+        public static Color Field;
+        public static Color ButtonBorder, Hover, ChartSys;
+
+        static Palette() { SetDark(false); }
+
+        public static void SetDark(bool dark)
+        {
+            Dark = dark;
+            Danger = dark ? Color.FromArgb(240, 92, 92) : Color.FromArgb(201, 42, 42);
+            if (dark)
+            {
+                Accent = Color.FromArgb(77, 157, 232);
+                Cpu = Color.FromArgb(247, 131, 62);
+                Gpu = Color.FromArgb(81, 196, 106);
+                Sys = Color.FromArgb(160, 167, 175);
+                Text = Color.FromArgb(226, 230, 235);
+                Muted = Color.FromArgb(146, 154, 164);
+                Border = Color.FromArgb(56, 61, 69);
+                Grid = Color.FromArgb(44, 48, 55);
+                Back = Color.FromArgb(22, 24, 28);
+                Panel = Color.FromArgb(32, 35, 40);
+                Field = Color.FromArgb(42, 46, 53);
+                ButtonBorder = Color.FromArgb(72, 78, 88);
+                Hover = Color.FromArgb(46, 60, 78);
+                ChartSys = Color.FromArgb(168, 142, 240);
+            }
+            else
+            {
+                Accent = Color.FromArgb(25, 113, 194);
+                Cpu = Color.FromArgb(232, 89, 12);
+                Gpu = Color.FromArgb(47, 158, 68);
+                Sys = Color.FromArgb(134, 142, 150);
+                Text = Color.FromArgb(33, 37, 41);
+                Muted = Color.FromArgb(108, 117, 125);
+                Border = Color.FromArgb(222, 226, 230);
+                Grid = Color.FromArgb(236, 238, 241);
+                Back = Color.FromArgb(244, 246, 248);
+                Panel = Color.White;
+                Field = Color.White;
+                ButtonBorder = Color.FromArgb(206, 212, 218);
+                Hover = Color.FromArgb(229, 241, 251);
+                ChartSys = Color.FromArgb(120, 90, 200);
+            }
+            Fan = Accent;
+        }
     }
 
     /// <summary>Colours and fonts for the charts, so they work in the light and the gaming layout.</summary>
@@ -30,14 +70,16 @@ namespace X14FanControl
         public string FontFamily = "Segoe UI";
         public string BoldFamily = "Segoe UI";
         public bool Uppercase;
+        /// <summary>Short legend without the time span (the panel title shows it).</summary>
+        public bool ShortLegend;
 
         public static ChartTheme Light()
         {
             return new ChartTheme
             {
-                Back = Color.White, PlotBack = Color.White, Grid = Palette.Grid, Frame = Palette.Border,
+                Back = Palette.Panel, PlotBack = Palette.Panel, Grid = Palette.Grid, Frame = Palette.Border,
                 Text = Palette.Text, Muted = Palette.Muted, Accent = Palette.Accent, Live = Palette.Danger,
-                Cpu = Palette.Cpu, Gpu = Palette.Gpu, Sys = Color.FromArgb(120, 90, 200), Fan = Palette.Fan, LabelBack = Color.White
+                Cpu = Palette.Cpu, Gpu = Palette.Gpu, Sys = Palette.ChartSys, Fan = Palette.Fan, LabelBack = Palette.Panel
             };
         }
 
@@ -92,6 +134,7 @@ namespace X14FanControl
         {
             this.title = title;
             this.accent = accent;
+            BackColor = Palette.Panel;
             Size = new Size(200, 88);
         }
 
@@ -153,7 +196,7 @@ namespace X14FanControl
                 theme = value;
                 if (font != null) font.Dispose();
                 font = new Font(theme.FontFamily, 8.5f);
-                BackColor = theme.Back;
+                BackColor = theme.Back.A == 255 ? theme.Back : theme.LabelBack;
                 Invalidate();
             }
         }
@@ -193,7 +236,7 @@ namespace X14FanControl
         {
             Graphics g = e.Graphics;
             float k = g.DpiX / 96f;
-            g.Clear(theme.Back);
+            if (theme.Back.A == 255) g.Clear(theme.Back); else Skin.Backdrop(g, this);
             int left = TextRenderer.MeasureText("100 °C", font).Width + (int)(6 * k);
             int right = TextRenderer.MeasureText("6000", font).Width + (int)(8 * k);
             int top = font.Height + (int)(14 * k);
@@ -229,8 +272,8 @@ namespace X14FanControl
             x = Legend(g, x, ly, theme.Cpu, "CPU", k);
             x = Legend(g, x, ly, theme.Gpu, "GPU", k);
             x = Legend(g, x, ly, theme.Sys, T(L.T("System")), k);
-            Legend(g, x, ly, theme.Fan, theme.Uppercase ? L.TU("Fan") : L.T("Fan (rpm, right)"), k);
-            if (!theme.Uppercase)
+            Legend(g, x, ly, theme.Fan, theme.Uppercase ? L.TU("Fan") : theme.ShortLegend ? L.T("Fan") : L.T("Fan (rpm, right)"), k);
+            if (!theme.Uppercase && !theme.ShortLegend)
             {
                 string span = L.T("last 5 minutes");
                 Size ssz = TextRenderer.MeasureText(span, font);
@@ -329,7 +372,7 @@ namespace X14FanControl
                 if (boldFont != null) boldFont.Dispose();
                 font = new Font(theme.FontFamily, 8.5f);
                 boldFont = new Font(theme.BoldFamily, 9f, theme.BoldFamily == theme.FontFamily ? FontStyle.Bold : FontStyle.Regular);
-                BackColor = theme.Back;
+                BackColor = theme.Back.A == 255 ? theme.Back : theme.LabelBack;
                 Invalidate();
             }
         }
@@ -412,7 +455,7 @@ namespace X14FanControl
         {
             Graphics g = e.Graphics;
             k = g.DpiX / 96f;
-            g.Clear(theme.Back);
+            if (theme.Back.A == 255) g.Clear(theme.Back); else Skin.Backdrop(g, this);
             Rectangle r = Plot();
             if (theme.PlotBack != theme.Back)
                 using (var b = new SolidBrush(theme.PlotBack)) g.FillRectangle(b, r);

@@ -14,11 +14,10 @@ namespace X14FanControl
         void SetManual(int percent);
         void CurveEdited();
         void ResetCurve();
+        void SetProfile(int index);
         void OptionsChanged();
         void SetCloseToTray(bool value);
         bool SetAutostart(bool value);
-        void SetLayout(bool gaming);
-        void SetAccent(bool red);
         void SetAnimations(bool on);
         void ShowValidationError(string message);
         void ExitApp();
@@ -31,8 +30,8 @@ namespace X14FanControl
         private bool syncing;
 
         private GamingHeader header;
-        private ToggleSwitch tgLayout, tgTray, tgAuto, tgAnim;
-        private Segmented segAccent, segSource;
+        private ToggleSwitch tgTray, tgAuto, tgAnim;
+        private Segmented segSource, segProfile;
         private ArcGauge gCpu, gGpu;
         private TurbineGauge gFan;
         private HistoryGraph graph;
@@ -78,19 +77,11 @@ namespace X14FanControl
             // ---------------------------------------------------------------- header
             header = new GamingHeader { Dock = DockStyle.Top };
             var headerRight = new Panel { Dock = DockStyle.Right, Width = 640, Padding = new Padding(0, 12, 0, 14), BackColor = G.Back };
-            tgLayout = new ToggleSwitch(true, L.TU("Gaming layout")) { Dock = DockStyle.Right };
-            tgLayout.CheckedChanged += delegate { if (!syncing) host.SetLayout(tgLayout.Checked); };
-            segAccent = new Segmented(L.TU("Accent"), new[] { L.TU("Cyan"), L.TU("Red") }, 72) { Dock = DockStyle.Right, BackColor = G.Back };
-            segAccent.SelectedIndexChanged += delegate { if (!syncing) host.SetAccent(segAccent.SelectedIndex == 1); };
             tgAnim = new ToggleSwitch(true, L.TU("Animations")) { Dock = DockStyle.Right };
             tgAnim.CheckedChanged += delegate { if (!syncing) host.SetAnimations(tgAnim.Checked); };
             headerRight.Controls.Add(tgAnim);
-            headerRight.Controls.Add(Gap(DockStyle.Right, 24));
-            headerRight.Controls.Add(segAccent);
-            headerRight.Controls.Add(Gap(DockStyle.Right, 24));
-            headerRight.Controls.Add(tgLayout);
-            // as wide as the switches need in the current language (all sizes still in 96-dpi units here)
-            headerRight.Width = tgAnim.Width + 24 + segAccent.Width + 24 + tgLayout.Width + 8;
+            // as wide as the switch needs in the current language (all sizes still in 96-dpi units here)
+            headerRight.Width = tgAnim.Width + 8;
             header.Controls.Add(headerRight);
 
             // ---------------------------------------------------------------- gauges + monitoring
@@ -231,6 +222,16 @@ namespace X14FanControl
             pCurve.Controls.Add(Gap(DockStyle.Bottom, 10));
             pCurve.Controls.Add(curveBar);
 
+            var profileBar = new Panel { Dock = DockStyle.Top, Height = 32, BackColor = G.Panel };
+            segProfile = new Segmented(L.TU("Profile"), new[] { "1", "2", "3", "4" }, 44) { Dock = DockStyle.Left };
+            segProfile.SelectedIndexChanged += delegate { if (!syncing) host.SetProfile(segProfile.SelectedIndex); };
+            var profileHint = Hint(L.T("Choosing a profile switches to the fan curve."));
+            profileHint.Padding = new Padding(14, 8, 0, 0);
+            profileBar.Controls.Add(profileHint);
+            profileBar.Controls.Add(segProfile);
+            pCurve.Controls.Add(Gap(DockStyle.Top, 8));
+            pCurve.Controls.Add(profileBar);
+
             var content = new Panel { Dock = DockStyle.Fill, BackColor = G.Back };
             content.Controls.Add(pCurve);
             content.Controls.Add(Gap(DockStyle.Left, 10));
@@ -292,13 +293,12 @@ namespace X14FanControl
                 if (editor.Points != s.Curve) editor.Points = s.Curve; else editor.Invalidate();
                 if (table.Points != s.Curve) table.Points = s.Curve; else table.RefreshFromPoints();
                 segSource.SelectedIndex = (int)s.Source;
+                segProfile.SelectedIndex = s.Profile;
                 stHyst.Value = s.Hysteresis;
                 stFail.Value = s.FailsafeTemp;
                 tgTray.Checked = s.CloseToTray;
                 tgAuto.Checked = host.AutostartEnabled;
                 tgAuto.Enabled = host.AutostartAvailable;
-                tgLayout.Checked = s.GamingLayout;
-                segAccent.SelectedIndex = s.AccentRed ? 1 : 0;
                 tgAnim.Checked = s.Animations;
             }
             finally { syncing = false; }

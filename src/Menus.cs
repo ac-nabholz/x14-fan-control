@@ -5,22 +5,27 @@ using System.Windows.Forms;
 
 namespace X14FanControl
 {
-    /// <summary>Menu bar colours for the classic (light) and the gaming (dark) layout.</summary>
+    /// <summary>Menu bar colours for the classic (light), the gaming (dark) and the forest layout.</summary>
     internal sealed class MenuColors : ProfessionalColorTable
     {
         public readonly Color Bar, Drop, Hover, Border, Text, Muted, Check;
 
-        public MenuColors(bool dark)
+        public MenuColors(ViewLayout layout)
         {
             UseSystemColors = false;
-            if (dark)
+            if (layout == ViewLayout.Forest)
+            {
+                Bar = Skin.Bar; Drop = Skin.Drop; Hover = Skin.DropHover; Border = Skin.Wood;
+                Text = Skin.Text; Muted = Skin.Muted; Check = Skin.Amber;
+            }
+            else if (layout == ViewLayout.Gaming)
             {
                 Bar = G.Back; Drop = G.Panel; Hover = G.PanelHi; Border = G.Line;
                 Text = G.Text; Muted = G.Dim; Check = G.Accent;
             }
             else
             {
-                Bar = Color.White; Drop = Color.White; Hover = Color.FromArgb(229, 241, 251); Border = Palette.Border;
+                Bar = Palette.Panel; Drop = Palette.Panel; Hover = Palette.Hover; Border = Palette.Border;
                 Text = Palette.Text; Muted = Palette.Muted; Check = Palette.Accent;
             }
         }
@@ -52,7 +57,7 @@ namespace X14FanControl
     {
         private readonly MenuColors colors;
 
-        public MenuRenderer(bool dark) : this(new MenuColors(dark)) { }
+        public MenuRenderer(ViewLayout layout) : this(new MenuColors(layout)) { }
 
         private MenuRenderer(MenuColors colors) : base(colors)
         {

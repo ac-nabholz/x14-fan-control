@@ -21,6 +21,9 @@ namespace X14FanControl
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetWindowTheme(IntPtr hwnd, string appName, string idList);
+
         private readonly FanController controller;
         private readonly AppSettings settings;
         private readonly bool demo;
@@ -30,10 +33,12 @@ namespace X14FanControl
 
         private NotifyIcon tray;
         private ToolStripMenuItem miAuto, miMax, miManual, miCurve;
+        private ToolStripMenuItem[] miProfiles, mProfiles;
+        private RadioButton[] rbProfiles;
 
         // menu bar (both layouts)
         private MenuStrip menuBar;
-        private ToolStripMenuItem mAuto, mMax, mManual, mCurve, mClassic, mGaming, mCyan, mRed, mAnim, mAutostart, mTray;
+        private ToolStripMenuItem mAuto, mMax, mManual, mCurve, mClassicBright, mClassicDark, mGamingBlue, mGamingRed, mFantasy, mAnim, mAutostart, mTray;
         private ToolStripMenuItem[] mLangs;
         private Icon appIcon, trayIcon;
         private IntPtr appIconHandle, trayIconHandle;
@@ -44,7 +49,6 @@ namespace X14FanControl
         private ValueTile tileCpu, tileGpu, tileSys, tileFan;
         private HistoryGraph graph;
         private RadioButton rbAuto, rbMax, rbManual, rbCurve;
-        private ToggleSwitch tgClassicLayout;
         private GroupBox grpManual, grpCurve;
         private TrackBar trackManual;
         private NumericUpDown numManual, numHyst, numFailsafe;
@@ -57,6 +61,9 @@ namespace X14FanControl
         // gaming layout
         private GamingView gamingView;
 
+        // forest layout
+        private ForestView forestView;
+
         private DateTime statusHoldUntil = DateTime.MinValue;
         private readonly System.Windows.Forms.Timer applyTimer;
 
@@ -68,6 +75,7 @@ namespace X14FanControl
             allowVisible = !startHidden;
             autostartOn = !demo && Autostart.IsEnabled();
             G.SetAccent(settings.AccentRed);
+            Palette.SetDark(settings.ClassicDark);
 
             appIcon = RenderAppIcon(32, out appIconHandle);
 
@@ -93,7 +101,7 @@ namespace X14FanControl
             applyTimer = new System.Windows.Forms.Timer { Interval = 250 };
             applyTimer.Tick += delegate { applyTimer.Stop(); Commit(); };
 
-            ShowLayout(settings.GamingLayout);
+            ShowLayout(settings.Layout);
             SyncAll();
 
             controller.Updated += OnSnapshot;
@@ -114,12 +122,14 @@ namespace X14FanControl
             classicHost = new Panel { Dock = DockStyle.Fill, BackColor = Palette.Back };
             BuildClassicLayout();
             gamingView = new GamingView(this) { Dock = DockStyle.Fill, Visible = false };
+            forestView = new ForestView(this) { Dock = DockStyle.Fill, Visible = false };
             menuBar = BuildMenu();
         }
 
         private void AddViews()
         {
             // Docking order: the control added last is placed first (the menu bar on top).
+            Controls.Add(forestView);
             Controls.Add(gamingView);
             Controls.Add(classicHost);
             Controls.Add(menuBar);
@@ -153,9 +163,15 @@ namespace X14FanControl
             settings.Language = code;
             settings.Save();
             L.Set(code);
+            RebuildViews();
+        }
 
+        /// <summary>Builds all layouts and the menus again (new language or new classic colours).</summary>
+        private void RebuildViews()
+        {
             Panel oldClassic = classicHost;
             GamingView oldGaming = gamingView;
+            ForestView oldForest = forestView;
             MenuStrip oldMenu = menuBar;
             HistoryGraph oldGraph = graph;
 
@@ -163,6 +179,7 @@ namespace X14FanControl
             BuildViews();
             graph.CopyFrom(oldGraph);
             gamingView.Graph.CopyFrom(oldGaming.Graph);
+            forestView.Graph.CopyFrom(oldForest.Graph);
 
             // Controls added after the window was auto-scaled are not scaled by WinForms.
             float k = CurrentAutoScaleDimensions.Width / 96f;
@@ -172,11 +189,13 @@ namespace X14FanControl
                 classicHost.Scale(f);
                 gamingView.Scale(f);
                 menuBar.Scale(f);
+                // the forest view places its children itself, in screen pixels
             }
 
             Controls.Remove(oldMenu);
             Controls.Remove(oldClassic);
             Controls.Remove(oldGaming);
+            Controls.Remove(oldForest);
             AddViews();
             ResumeLayout(true);
             FixNumericMargins();
@@ -184,6 +203,7 @@ namespace X14FanControl
             oldMenu.Dispose();
             oldClassic.Dispose();
             oldGaming.Dispose();
+            oldForest.Dispose();
             Anim.Prune();
 
             ContextMenuStrip oldTrayMenu = tray.ContextMenuStrip;
@@ -193,7 +213,7 @@ namespace X14FanControl
             Text = WindowTitle();
             statusHoldUntil = DateTime.MinValue;
             statusLabel.Text = L.T("Starting…");
-            ShowLayout(settings.GamingLayout);
+            ShowLayout(settings.Layout);
             SyncAll();
         }
 
@@ -202,6 +222,20 @@ namespace X14FanControl
         private static ToolStripMenuItem Item(string text, EventHandler click)
         {
             return new ToolStripMenuItem(text, null, click);
+        }
+
+        /// <summary>"Curve profile ▸ Profile 1–4" for the menu bar and the tray menu.</summary>
+        private ToolStripMenuItem ProfileMenu(out ToolStripMenuItem[] items)
+        {
+            var menu = new ToolStripMenuItem(L.T("Curve profile"));
+            items = new ToolStripMenuItem[FanCurve.Profiles];
+            for (int i = 0; i < items.Length; i++)
+            {
+                int index = i;
+                items[i] = new ToolStripMenuItem(L.T("Profile") + " " + (i + 1), null, delegate { SetProfile(index); });
+                menu.DropDownItems.Add(items[i]);
+            }
+            return menu;
         }
 
         private MenuStrip BuildMenu()
@@ -223,19 +257,18 @@ namespace X14FanControl
             mCurve = Item(L.T("Fan curve"), delegate { SetMode(ControlMode.Curve); });
             fan.DropDownItems.AddRange(new ToolStripItem[]
             {
-                mAuto, mMax, mManual, mCurve, new ToolStripSeparator(),
+                mAuto, mMax, mManual, mCurve, ProfileMenu(out mProfiles), new ToolStripSeparator(),
                 Item(L.T("Reset curve to default"), delegate { ResetCurve(); })
             });
 
-            var view = new ToolStripMenuItem(L.T("View"));
-            mClassic = Item(L.T("Classic layout"), delegate { SetLayout(false); });
-            mGaming = Item(L.T("Gaming layout"), delegate { SetLayout(true); });
-            var accent = new ToolStripMenuItem(L.T("Accent colour"));
-            mCyan = Item(L.T("Cyan"), delegate { SetAccent(false); });
-            mRed = Item(L.T("Red"), delegate { SetAccent(true); });
-            accent.DropDownItems.AddRange(new ToolStripItem[] { mCyan, mRed });
+            var view = new ToolStripMenuItem(L.T("Layout"));
+            mClassicBright = Item(L.T("Classic Bright"), delegate { SetDesign(ViewLayout.Classic, false); });
+            mClassicDark = Item(L.T("Classic Dark"), delegate { SetDesign(ViewLayout.Classic, true); });
+            mGamingBlue = Item(L.T("Gaming Blue"), delegate { SetDesign(ViewLayout.Gaming, false); });
+            mGamingRed = Item(L.T("Gaming Red"), delegate { SetDesign(ViewLayout.Gaming, true); });
+            mFantasy = Item(L.T("Fantasy"), delegate { SetDesign(ViewLayout.Forest, false); });
+            view.DropDownItems.AddRange(new ToolStripItem[] { mClassicBright, mClassicDark, mGamingBlue, mGamingRed, mFantasy });
             mAnim = Item(L.T("Animations"), delegate { SetAnimations(!settings.Animations); });
-            view.DropDownItems.AddRange(new ToolStripItem[] { mClassic, mGaming, new ToolStripSeparator(), accent, mAnim });
 
             var options = new ToolStripMenuItem(L.T("Settings"));
             var lang = new ToolStripMenuItem(L.T("Language"));
@@ -249,7 +282,7 @@ namespace X14FanControl
             }
             mAutostart = Item(L.T("Start with Windows"), delegate { SetAutostart(!autostartOn); });
             mTray = Item(L.T("Close → notification area"), delegate { SetCloseToTray(!settings.CloseToTray); });
-            options.DropDownItems.AddRange(new ToolStripItem[] { lang, new ToolStripSeparator(), mAutostart, mTray });
+            options.DropDownItems.AddRange(new ToolStripItem[] { lang, new ToolStripSeparator(), mAutostart, mTray, mAnim });
 
             var help = new ToolStripMenuItem(L.T("Help"));
             help.DropDownItems.AddRange(new ToolStripItem[]
@@ -290,9 +323,9 @@ namespace X14FanControl
         private void ApplyMenuTheme()
         {
             if (menuBar == null) return;
-            bool dark = settings.GamingLayout;
-            menuBar.Renderer = new MenuRenderer(dark);
-            menuBar.BackColor = dark ? G.Back : Color.White;
+            ViewLayout v = settings.Layout;
+            menuBar.Renderer = new MenuRenderer(v);
+            menuBar.BackColor = v == ViewLayout.Forest ? Skin.Bar : v == ViewLayout.Gaming ? G.Back : Palette.Panel;
         }
 
         // ===================================================================== classic layout
@@ -332,7 +365,7 @@ namespace X14FanControl
             // ---- history graph
             graph = new HistoryGraph { Dock = DockStyle.Top, Height = 170 };
 
-            // ---- mode buttons + layout switch
+            // ---- mode buttons
             var modeRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false };
             var modeLabel = MakeLabel(L.Colon("Fan mode"), 9);
             modeLabel.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
@@ -342,9 +375,6 @@ namespace X14FanControl
             rbManual = MakeModeButton(L.T("Manual (fixed %)"), ControlMode.Manual);
             rbCurve = MakeModeButton(L.T("Fan curve"), ControlMode.Curve);
             modeRow.Controls.AddRange(new Control[] { rbAuto, rbMax, rbManual, rbCurve });
-            tgClassicLayout = new ToggleSwitch(false, L.T("Gaming layout")) { Margin = new Padding(28, 3, 0, 0) };
-            tgClassicLayout.CheckedChanged += delegate { if (!syncing) SetLayout(tgClassicLayout.Checked); };
-            modeRow.Controls.Add(tgClassicLayout);
 
             // ---- settings row (bottom)
             var settingsRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
@@ -393,12 +423,50 @@ namespace X14FanControl
             body.Controls.Add(Gap(DockStyle.Top, 10));
             body.Controls.Add(tiles);
 
-            var status = new StatusStrip { SizingGrip = false, BackColor = Color.White };
+            var status = new StatusStrip { SizingGrip = false, BackColor = Palette.Panel };
+            if (Palette.Dark) status.RenderMode = ToolStripRenderMode.System;   // plain BackColor, no light gradient
             statusLabel = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleLeft, Text = L.T("Starting…") };
             status.Items.Add(statusLabel);
 
             classicHost.Controls.Add(body);
             classicHost.Controls.Add(status);
+            if (Palette.Dark) DarkenClassic(classicHost);
+        }
+
+        /// <summary>Classic Dark: standard Windows controls in the dark colours.</summary>
+        private static void DarkenClassic(Control root)
+        {
+            foreach (Control c in root.Controls)
+            {
+                if (c is NumericUpDown || c is TextBox)
+                {
+                    c.BackColor = Palette.Field;
+                    c.ForeColor = Palette.Text;
+                    if (c is NumericUpDown) ((NumericUpDown)c).BorderStyle = BorderStyle.FixedSingle;
+                }
+                else if (c is ComboBox)
+                {
+                    // the dark Windows style for combo boxes (as in the file dialogs); the list uses BackColor
+                    var cb = (ComboBox)c;
+                    cb.BackColor = Palette.Field;
+                    cb.ForeColor = Palette.Text;
+                    cb.HandleCreated += delegate { try { SetWindowTheme(cb.Handle, "DarkMode_CFD", null); } catch { } };
+                }
+                else if (c is Button)
+                {
+                    var b = (Button)c;
+                    b.FlatStyle = FlatStyle.Flat;
+                    b.BackColor = Palette.Field;
+                    b.ForeColor = Palette.Text;
+                    b.FlatAppearance.BorderColor = Palette.ButtonBorder;
+                    b.FlatAppearance.MouseOverBackColor = Palette.Hover;
+                }
+                else if (c is CheckBox)
+                    c.ForeColor = Palette.Text;
+                else if (c is TrackBar)
+                    c.BackColor = Palette.Back;
+                DarkenClassic(c);
+            }
         }
 
         private RadioButton MakeModeButton(string text, ControlMode mode)
@@ -414,10 +482,12 @@ namespace X14FanControl
                 MinimumSize = new Size(150, 34),
                 Padding = new Padding(8, 0, 8, 0),
                 Margin = new Padding(8, 0, 0, 0),
-                BackColor = Color.White,
+                BackColor = Palette.Panel,
+                ForeColor = Palette.Text,
                 Cursor = Cursors.Hand
             };
-            rb.FlatAppearance.BorderColor = Color.FromArgb(206, 212, 218);
+            rb.FlatAppearance.BorderColor = Palette.ButtonBorder;
+            rb.FlatAppearance.MouseOverBackColor = Palette.Hover;
             rb.FlatAppearance.CheckedBackColor = Palette.Accent;
             rb.CheckedChanged += ModeButtonChanged;
             return rb;
@@ -518,6 +588,36 @@ namespace X14FanControl
 
             inner.Controls.Add(editorPanel);
             inner.Controls.Add(right);
+
+            // ---- profile choice (top, over the whole width)
+            var profileRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 2, 0, 8) };
+            profileRow.Controls.Add(MakeLabel(L.Colon("Curve profile"), 5));
+            rbProfiles = new RadioButton[FanCurve.Profiles];
+            for (int i = 0; i < rbProfiles.Length; i++)
+            {
+                int index = i;
+                var rb = new RadioButton
+                {
+                    Text = (i + 1).ToString(), Appearance = Appearance.Button, FlatStyle = FlatStyle.Flat,
+                    TextAlign = ContentAlignment.MiddleCenter, Size = new Size(40, 26), Margin = new Padding(i == 0 ? 6 : 4, 0, 0, 0),
+                    BackColor = Palette.Panel, ForeColor = Palette.Text, Cursor = Cursors.Hand
+                };
+                rb.FlatAppearance.BorderColor = Palette.ButtonBorder;
+                rb.FlatAppearance.CheckedBackColor = Palette.Accent;
+                rb.FlatAppearance.MouseOverBackColor = Palette.Hover;
+                rb.CheckedChanged += delegate
+                {
+                    rb.ForeColor = rb.Checked ? Color.White : Palette.Text;
+                    if (!syncing && rb.Checked) SetProfile(index);
+                };
+                rbProfiles[i] = rb;
+                profileRow.Controls.Add(rb);
+            }
+            // the chart column is too narrow for the hint in some languages: show it as a tooltip
+            var profileTip = new ToolTip();
+            classicHost.Disposed += delegate { profileTip.Dispose(); };   // the layout is rebuilt on a language change
+            foreach (RadioButton rb in rbProfiles) profileTip.SetToolTip(rb, L.T("Choosing a profile switches to the fan curve."));
+            editorPanel.Controls.Add(profileRow);   // over the chart only: the table keeps its height
             grpCurve.Controls.Add(inner);
         }
 
@@ -539,7 +639,7 @@ namespace X14FanControl
             var miExit = new ToolStripMenuItem(L.T("Exit"), null, delegate { ExitApp(); });
             menu.Items.AddRange(new ToolStripItem[]
             {
-                miOpen, new ToolStripSeparator(), miAuto, miMax, miManual, miCurve, new ToolStripSeparator(), miExit
+                miOpen, new ToolStripSeparator(), miAuto, miMax, miManual, miCurve, ProfileMenu(out miProfiles), new ToolStripSeparator(), miExit
             });
             return menu;
         }
@@ -583,14 +683,24 @@ namespace X14FanControl
             }
             finally { syncing = false; }
             gamingView.RefreshCurve();
+            forestView.RefreshCurve();
             ScheduleApply();
         }
 
         public void ResetCurve()
         {
-            settings.Curve = FanCurve.Default();
+            settings.Curve = FanCurve.Default(settings.Profile);
             SyncAll();
             ScheduleApply();
+        }
+
+        /// <summary>Switches to another curve profile (0–3) and turns the fan curve on.</summary>
+        public void SetProfile(int index)
+        {
+            if (index < 0 || index >= FanCurve.Profiles) return;
+            settings.Profile = index;
+            if (settings.Mode != ControlMode.Curve) SetMode(ControlMode.Curve);
+            else ApplyNow();
         }
 
         public void OptionsChanged()
@@ -628,22 +738,38 @@ namespace X14FanControl
             return ok;
         }
 
-        public void SetLayout(bool gaming)
+        /// <summary>Shows a layout in its current colours.</summary>
+        public void SetView(ViewLayout layout)
         {
-            settings.GamingLayout = gaming;
-            settings.Save();
-            ShowLayout(gaming);
-            SyncAll();
+            SetDesign(layout, layout == ViewLayout.Classic ? settings.ClassicDark : layout == ViewLayout.Gaming && settings.AccentRed);
         }
 
-        public void SetAccent(bool red)
+        /// <summary>
+        /// The five designs of the Layout menu. alt = dark colours (classic) or red accent (gaming).
+        /// </summary>
+        public void SetDesign(ViewLayout layout, bool alt)
         {
-            settings.AccentRed = red;
+            bool newClassic = layout == ViewLayout.Classic && alt != settings.ClassicDark;
+            bool newAccent = layout == ViewLayout.Gaming && alt != settings.AccentRed;
+            if (layout == ViewLayout.Classic) settings.ClassicDark = alt;
+            if (layout == ViewLayout.Gaming) settings.AccentRed = alt;
+            settings.Layout = layout;
             settings.Save();
-            G.SetAccent(red);
-            gamingView.ApplyAccent();
-            ApplyMenuTheme();
-            ApplyWindowTheme();
+
+            if (newAccent)
+            {
+                G.SetAccent(alt);
+                gamingView.ApplyAccent();
+            }
+            if (newClassic)
+            {
+                // the classic layout takes its colours when it is built: build it again,
+                // after the menu that was clicked has closed (the menu is replaced as well)
+                Palette.SetDark(alt);
+                BeginInvoke(new Action(RebuildViews));
+                return;
+            }
+            ShowLayout(layout);
             SyncAll();
         }
 
@@ -711,12 +837,13 @@ namespace X14FanControl
 
         // ===================================================================== sync
 
-        private void ShowLayout(bool gaming)
+        private void ShowLayout(ViewLayout layout)
         {
             SuspendLayout();
-            gamingView.Visible = gaming;
-            classicHost.Visible = !gaming;
-            BackColor = gaming ? G.Back : Palette.Back;
+            gamingView.Visible = layout == ViewLayout.Gaming;
+            forestView.Visible = layout == ViewLayout.Forest;
+            classicHost.Visible = layout == ViewLayout.Classic;
+            BackColor = layout == ViewLayout.Forest ? Skin.Inset : layout == ViewLayout.Gaming ? G.Back : Palette.Back;
             ApplyMenuTheme();
             ResumeLayout(true);
             ApplyWindowTheme();
@@ -756,12 +883,12 @@ namespace X14FanControl
                 chkTray.Checked = settings.CloseToTray;
                 chkAutostart.Checked = autostartOn;
                 chkAutostart.Enabled = !demo;
-                tgClassicLayout.Checked = settings.GamingLayout;
 
                 rbAuto.Checked = settings.Mode == ControlMode.Auto;
                 rbMax.Checked = settings.Mode == ControlMode.Max;
                 rbManual.Checked = settings.Mode == ControlMode.Manual;
                 rbCurve.Checked = settings.Mode == ControlMode.Curve;
+                for (int i = 0; i < rbProfiles.Length; i++) rbProfiles[i].Checked = settings.Profile == i;
             }
             finally { syncing = false; }
 
@@ -782,16 +909,22 @@ namespace X14FanControl
             mMax.Checked = settings.Mode == ControlMode.Max;
             mManual.Checked = settings.Mode == ControlMode.Manual;
             mCurve.Checked = settings.Mode == ControlMode.Curve;
-            mClassic.Checked = !settings.GamingLayout;
-            mGaming.Checked = settings.GamingLayout;
-            mCyan.Checked = !settings.AccentRed;
-            mRed.Checked = settings.AccentRed;
+            for (int i = 0; i < FanCurve.Profiles; i++)
+            {
+                mProfiles[i].Checked = miProfiles[i].Checked = settings.Profile == i;
+            }
+            mClassicBright.Checked = settings.Layout == ViewLayout.Classic && !settings.ClassicDark;
+            mClassicDark.Checked = settings.Layout == ViewLayout.Classic && settings.ClassicDark;
+            mGamingBlue.Checked = settings.Layout == ViewLayout.Gaming && !settings.AccentRed;
+            mGamingRed.Checked = settings.Layout == ViewLayout.Gaming && settings.AccentRed;
+            mFantasy.Checked = settings.Layout == ViewLayout.Forest;
             mAnim.Checked = settings.Animations;
             mAutostart.Checked = autostartOn;
             mAutostart.Enabled = !demo;
             mTray.Checked = settings.CloseToTray;
 
             gamingView.SyncFromSettings();
+            forestView.SyncFromSettings();
         }
 
         private void ModeButtonChanged(object sender, EventArgs e)
@@ -815,16 +948,19 @@ namespace X14FanControl
         private void ApplyWindowTheme()
         {
             if (!IsHandleCreated) return;
-            bool dark = settings.GamingLayout;
+            bool forest = settings.Layout == ViewLayout.Forest;
+            bool gaming = settings.Layout == ViewLayout.Gaming;
+            bool classicDark = settings.Layout == ViewLayout.Classic && Palette.Dark;
             try
             {
-                int v = dark ? 1 : 0;
+                int v = forest || gaming || classicDark ? 1 : 0;
                 DwmSetWindowAttribute(Handle, 20, ref v, 4);                      // immersive dark mode
-                int caption = dark ? ColorRef(Color.FromArgb(14, 15, 18)) : -1;   // -1 = system default
+                int caption = forest ? ColorRef(Skin.Bar) : gaming ? ColorRef(Color.FromArgb(14, 15, 18))
+                            : classicDark ? ColorRef(Palette.Panel) : -1;      // -1 = system default
                 DwmSetWindowAttribute(Handle, 35, ref caption, 4);
-                int border = dark ? ColorRef(G.AccentDeep) : -1;
+                int border = forest ? ColorRef(Skin.Wood) : gaming ? ColorRef(G.AccentDeep) : classicDark ? ColorRef(Palette.Border) : -1;
                 DwmSetWindowAttribute(Handle, 34, ref border, 4);
-                int text = dark ? ColorRef(G.Text) : -1;
+                int text = forest ? ColorRef(Skin.Text) : gaming ? ColorRef(G.Text) : classicDark ? ColorRef(Palette.Text) : -1;
                 DwmSetWindowAttribute(Handle, 36, ref text, 4);
                 SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x37);              // redraw the frame
             }
@@ -867,6 +1003,7 @@ namespace X14FanControl
             else input = Math.Max(s.CpuTemp, s.GpuTemp);
             curveEditor.SetLive(input, s.Mode == ControlMode.Curve && !s.Failsafe ? s.TargetPct : -1);
             gamingView.ShowSnapshot(s, input);
+            forestView.ShowSnapshot(s, input);
 
             if (s.Failsafe)
                 SetStatus(L.F("⚠ Emergency maximum active: limit of {0} °C reached. The fan runs at maximum until the temperature is 8 °C lower.", settings.FailsafeTemp), Palette.Danger, 0);
@@ -908,6 +1045,7 @@ namespace X14FanControl
             statusLabel.Text = text;
             statusLabel.ForeColor = color;
             gamingView.SetStatus(text, color == Palette.Danger);
+            forestView.SetStatus(text, color == Palette.Danger);
             if (holdSeconds > 0) statusHoldUntil = DateTime.UtcNow.AddSeconds(holdSeconds);
         }
 

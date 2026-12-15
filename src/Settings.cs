@@ -7,6 +7,8 @@ namespace X14FanControl
 {
     public enum ControlMode { Auto, Max, Manual, Curve }
 
+    public enum ViewLayout { Classic, Gaming, Forest }
+
     // Order must match the combo box in MainForm.
     public enum CurveSource { Hottest, Cpu, Gpu }
 
@@ -29,6 +31,26 @@ namespace X14FanControl
                 new CurvePoint(40, 20), new CurvePoint(55, 30), new CurvePoint(65, 45),
                 new CurvePoint(75, 65), new CurvePoint(85, 100)
             };
+        }
+
+        public const int Profiles = 4;
+
+        /// <summary>Starting curve of each profile: 1 balanced, 2 quiet, 3 cool, 4 balanced (free to change).</summary>
+        public static List<CurvePoint> Default(int profile)
+        {
+            if (profile == 1)
+                return new List<CurvePoint>
+                {
+                    new CurvePoint(50, 20), new CurvePoint(65, 30), new CurvePoint(75, 45),
+                    new CurvePoint(85, 70), new CurvePoint(92, 100)
+                };
+            if (profile == 2)
+                return new List<CurvePoint>
+                {
+                    new CurvePoint(35, 30), new CurvePoint(50, 45), new CurvePoint(60, 60),
+                    new CurvePoint(70, 80), new CurvePoint(80, 100)
+                };
+            return Default();
         }
 
         public static List<CurvePoint> Copy(List<CurvePoint> src)
@@ -90,13 +112,33 @@ namespace X14FanControl
     {
         public ControlMode Mode = ControlMode.Auto;
         public int ManualPct = 50;
-        public List<CurvePoint> Curve = FanCurve.Default();
+        /// <summary>The curve profiles; <see cref="Profile"/> is the one in use.</summary>
+        public readonly List<CurvePoint>[] Profiles =
+        {
+            FanCurve.Default(0), FanCurve.Default(1), FanCurve.Default(2), FanCurve.Default(3)
+        };
+        private int profile;
+
+        public int Profile
+        {
+            get { return profile; }
+            set { profile = Util.Clamp(value, 0, FanCurve.Profiles - 1); }
+        }
+
+        /// <summary>The curve of the current profile.</summary>
+        public List<CurvePoint> Curve
+        {
+            get { return Profiles[profile]; }
+            set { Profiles[profile] = value; }
+        }
         public CurveSource Source = CurveSource.Hottest;
         public int Hysteresis = 3;
         public int FailsafeTemp = 90;
         public bool CloseToTray = true;
-        public bool GamingLayout;
+        public ViewLayout Layout;
         public bool AccentRed;
+        /// <summary>Classic layout in dark colours.</summary>
+        public bool ClassicDark;
         public bool Animations = true;
         public string Language = L.Default;
         public bool ReadOnly;
@@ -160,9 +202,19 @@ namespace X14FanControl
                         case "manual":
                             if (int.TryParse(val, out n)) s.ManualPct = Util.Clamp(n, 0, 100);
                             break;
-                        case "curve":
+                        case "curve":   // before curve profiles: the one curve becomes profile 1
                             List<CurvePoint> c = FanCurve.Parse(val);
-                            if (c != null) s.Curve = c;
+                            if (c != null) s.Profiles[0] = c;
+                            break;
+                        case "curve1":
+                        case "curve2":
+                        case "curve3":
+                        case "curve4":
+                            List<CurvePoint> pc = FanCurve.Parse(val);
+                            if (pc != null) s.Profiles[key[5] - '1'] = pc;
+                            break;
+                        case "profile":
+                            if (int.TryParse(val, out n)) s.Profile = n - 1;
                             break;
                         case "source":
                             CurveSource src;
@@ -178,10 +230,15 @@ namespace X14FanControl
                             s.CloseToTray = val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase);
                             break;
                         case "layout":
-                            s.GamingLayout = val.Equals("gaming", StringComparison.OrdinalIgnoreCase);
+                            s.Layout = val.Equals("gaming", StringComparison.OrdinalIgnoreCase) ? ViewLayout.Gaming
+                                     : val.Equals("forest", StringComparison.OrdinalIgnoreCase) ? ViewLayout.Forest
+                                     : ViewLayout.Classic;
                             break;
                         case "animations":
                             s.Animations = !val.Equals("off", StringComparison.OrdinalIgnoreCase);
+                            break;
+                        case "classic":
+                            s.ClassicDark = val.Equals("dark", StringComparison.OrdinalIgnoreCase);
                             break;
                         case "accent":
                             s.AccentRed = val.Equals("red", StringComparison.OrdinalIgnoreCase);
@@ -209,13 +266,18 @@ namespace X14FanControl
                 {
                     "mode=" + Mode,
                     "manual=" + ManualPct,
-                    "curve=" + FanCurve.Serialize(Curve),
+                    "profile=" + (Profile + 1),
+                    "curve1=" + FanCurve.Serialize(Profiles[0]),
+                    "curve2=" + FanCurve.Serialize(Profiles[1]),
+                    "curve3=" + FanCurve.Serialize(Profiles[2]),
+                    "curve4=" + FanCurve.Serialize(Profiles[3]),
                     "source=" + Source,
                     "hysteresis=" + Hysteresis,
                     "failsafe=" + FailsafeTemp,
                     "closetotray=" + (CloseToTray ? "1" : "0"),
-                    "layout=" + (GamingLayout ? "gaming" : "classic"),
+                    "layout=" + Layout.ToString().ToLowerInvariant(),
                     "accent=" + (AccentRed ? "red" : "cyan"),
+                    "classic=" + (ClassicDark ? "dark" : "bright"),
                     "animations=" + (Animations ? "on" : "off"),
                     "language=" + Language,
                     "unknownmodel=" + modelChoice

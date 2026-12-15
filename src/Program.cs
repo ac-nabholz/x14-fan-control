@@ -58,7 +58,7 @@ namespace X14FanControl
 #if DEVTOOLS
                 if (demo)
                 {
-                    settings = new AppSettings { ReadOnly = true, Mode = ControlMode.Curve, GamingLayout = HasArg(args, "--gaming"), Animations = !HasArg(args, "--noanim") };
+                    settings = new AppSettings { ReadOnly = true, Mode = ControlMode.Curve, ClassicDark = HasArg(args, "--dark"), Layout = HasArg(args, "--forest") ? ViewLayout.Forest : HasArg(args, "--gaming") ? ViewLayout.Gaming : ViewLayout.Classic, Animations = !HasArg(args, "--noanim") };
                     string lang = ArgValue(args, "--lang");
                     if (lang != null && L.IsSupported(lang)) settings.Language = lang;
                 }
@@ -190,8 +190,8 @@ namespace X14FanControl
             form.StartPosition = FormStartPosition.Manual;
             form.Location = new Point(-32000, -32000);
             form.ShowInTaskbar = false;
-            // Stage 1: classic layout, stage 2: gaming (cyan), stage 3: gaming (red).
-            // With --switchto xx: stage 4 switches the language at run time, stage 5 saves both layouts again.
+            // Stage 1: classic layout, stage 2: gaming (cyan), stage 3: gaming (red), stage 4: forest.
+            // With --switchto xx: stage 4 switches the language at run time, stages 5 and 6 save forest and classic again.
             string dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(snapshot));
             string name = System.IO.Path.GetFileNameWithoutExtension(snapshot);
             int stage = 0;
@@ -202,32 +202,43 @@ namespace X14FanControl
                 t.Interval = 2500;
                 if (stage == 1)
                 {
-                    form.SetLayout(false);
+                    form.SetDesign(ViewLayout.Classic, false);
                     form.SelectCurvePoint(2);
                     Application.DoEvents();
                     form.SaveSnapshot(snapshot);
-                    form.SetLayout(true);
+                    form.SetDesign(ViewLayout.Classic, true);
                 }
                 else if (stage == 2)
                 {
-                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_gaming.png"));
-                    form.SetAccent(true);
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_classic_dark.png"));
+                    form.SetDesign(ViewLayout.Gaming, false);
+                    form.SetProfile(2);
                 }
                 else if (stage == 3)
                 {
-                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_gaming_red.png"));
-                    if (switchTo == null) { t.Stop(); form.ExitApp(); return; }
-                    form.SetLanguage(switchTo);
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_gaming.png"));
+                    form.SetDesign(ViewLayout.Gaming, true);
                 }
                 else if (stage == 4)
                 {
-                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_switched_gaming.png"));
-                    form.SetLayout(false);
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_gaming_red.png"));
+                    form.SetDesign(ViewLayout.Forest, false);
+                }
+                else if (stage == 5)
+                {
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_forest.png"));
+                    if (switchTo == null) { t.Stop(); form.ExitApp(); return; }
+                    form.SetLanguage(switchTo);
+                }
+                else if (stage == 6)
+                {
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_switched_forest.png"));
+                    form.SetDesign(ViewLayout.Classic, true);
                 }
                 else
                 {
                     t.Stop();
-                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_switched_classic.png"));
+                    form.SaveSnapshot(System.IO.Path.Combine(dir, name + "_switched_classic_dark.png"));
                     form.ExitApp();
                 }
             };
